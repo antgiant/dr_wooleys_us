@@ -9,7 +9,7 @@ A phone app (PWA) at https://dr.wooleys.us for scheduling doctor visits around a
 
 ## Where the information is kept
 
-On the device, in the browser's own storage. It can also be kept in a OneDrive or Google Drive account. Two people share one list by signing in to the same account on both phones; changes merge record by record, and an open app checks for new ones every minute. There is no server and nothing personal is in this repository.
+On the device, in the browser's own storage. It can also be shared through a OneDrive folder: one person starts the list and shares the folder, the other joins with their own OneDrive account. Changes merge record by record, and an open app checks for new ones every minute. There is no server and nothing personal is in this repository.
 
 ## Rules it follows
 

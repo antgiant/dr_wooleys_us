@@ -21,10 +21,20 @@ The app hands the shortcut JSON text with `title`, `start`, `end`, `alert`, `loc
 
 ## Sharing and backup
 
-Sign in to the same account on every phone that should share the list. Use an account made for this, rather than one that also holds private mail.
+Sharing stays hidden until `microsoftClientId` is set in `js/config.js`. The client ID is not a secret.
 
-Each choice stays hidden until its client ID is in `js/config.js`. Client IDs are not secrets.
+1. In the [Microsoft Entra admin center](https://entra.microsoft.com/), open **App registrations** and choose **New registration**. Name it `Doctor Visits`.
+2. For supported account types, choose *any organizational directory and personal Microsoft accounts*.
+3. Add a redirect URI of type **Single-page application**: `https://dr.wooleys.us/`
+4. Under **API permissions**, add the delegated Microsoft Graph permissions `Files.ReadWrite` and `Files.ReadWrite.All`.
+5. Copy the **Application (client) ID** into `microsoftClientId`.
 
-**OneDrive**: in Entra ID, make an app registration for *any organizational directory and personal Microsoft accounts*. Add a **Single-page application** redirect URI of `https://dr.wooleys.us/` and the delegated Graph permission `Files.ReadWrite.AppFolder`. Copy the client ID to `microsoftClientId`.
+Then, in the app:
 
-**Google Drive**: in Google Cloud, enable the Drive API and make an OAuth client of type *Web application* with the JavaScript origin `https://dr.wooleys.us`. The only scope is `drive.file`. Copy the client ID to `googleClientId`. Google sign-ins last about an hour, so OneDrive suits sharing better. Microsoft's last about a day, and the app renews them when it opens.
+1. The first person opens **Settings**, taps **Start a shared list** and signs in to their OneDrive. The app makes a `Doctor Visits` folder there.
+2. They tap **Open the folder in OneDrive**, share it with the other person's Microsoft account with editing allowed, and send the link.
+3. On the other phone, in **Settings > Join a list someone shared**, paste the link and sign in with that person's own account.
+
+The person who starts the list grants access to their own files (`Files.ReadWrite`). The person who joins must grant `Files.ReadWrite.All`, because Microsoft has no narrower permission for a folder someone else shared. The app only ever opens the `Doctor Visits` folder.
+
+Microsoft ends a web app's sign-in about once a day. The app signs back in when it opens, usually with nothing to type.

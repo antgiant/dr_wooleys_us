@@ -21,7 +21,7 @@ function h(tag, props = {}, ...kids) {
     else if (k === "value") el.value = v;
     else el.setAttribute(k, v === true ? "" : v);
   }
-  el.append(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false && k !== ""));
+  el.append(...kids.flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false && k !== ""));
   return el;
 }
 const go = (hash) => { location.hash = hash; };
@@ -84,7 +84,7 @@ function home() {
   const hasDoctors = store.doctors().length > 0;
   return [
     h("h1", {}, "Doctor visits"),
-    cloud.choice() && cloud.status() === "signin" && h("a", { class: "card note", href: "#/settings" }, "Sharing is paused. Tap here to sign in again."),
+    cloud.folder() && cloud.status() === "signin" && h("a", { class: "card note", href: "#/settings" }, "Sharing is paused. Tap here to sign in again."),
     hasDoctors
       ? h("a", { class: "btn main", href: "#/schedule" }, "Schedule a visit")
       : h("div", { class: "card" }, h("p", {}, "Start by adding a doctor. Then this app can show the days the bus goes to that office."),
@@ -406,9 +406,9 @@ function doctorPage(id) {
 
 // ---- Settings ----
 
-const CLOUD_NAMES = { microsoft: "OneDrive", google: "Google Drive" };
 const CLOUD_STATUS = {
   saving: "Saving…", saved: "Up to date.", offline: "No internet right now. It will catch up later.",
+  noaccess: "The shared folder could not be opened. Ask whoever started the list to check that it is still shared with you.",
   signin: "Please sign in again to keep sharing.", error: "The last update did not go through. It will try again.",
 };
 let message = "";
@@ -416,12 +416,12 @@ let message = "";
 function settings() {
   const s = store.settings();
   const change = (key, value) => attempt(() => store.put({ ...store.settings(), id: "settings", kind: "settings", [key]: value }));
-  const connect = (which) => async () => {
+  const leave = (start) => async () => {
     message = "";
-    try { await cloud.connect(which); } catch (e) { message = e.message; }
-    render(true);
+    try { await start(); } catch (e) { message = e.message; render(true); scrollTo(0, 0); }
   };
-  const offered = cloud.offered(), chosen = cloud.choice();
+  const folder = cloud.folder();
+  const link = h("textarea", { rows: 2, autocomplete: "off", autocapitalize: "off", spellcheck: "false" });
   const file = h("input", {
     type: "file", accept: ".json,application/json", hidden: true, onchange: async () => {
       try {
@@ -448,12 +448,20 @@ function settings() {
         : h("p", {}, "The calendar shortcut is not ready yet. Until it is, use “It didn't work” on a visit to add it from a calendar file.")),
     h("h2", {}, "Sharing and backup"),
     h("section", { class: "card" },
-      h("p", {}, chosen ? `Saved on this device and in ${CLOUD_NAMES[chosen]}. Every phone signed in to the same account sees and edits the same list.` : "Everything is saved on this device only."),
-      chosen && h("p", { role: "status" }, CLOUD_STATUS[cloud.status()] || ""),
-      chosen && cloud.status() === "signin" && h("button", { class: "main", type: "button", onclick: connect(chosen) }, "Sign in again"),
-      chosen && h("button", { type: "button", onclick: async () => { await cloud.disconnect(); render(true); } }, `Stop using ${CLOUD_NAMES[chosen]}`),
-      !chosen && offered.length > 0 && h("p", {}, "To share one list between two phones, sign in to the same account on both."),
-      !chosen && offered.map((c) => h("button", { type: "button", onclick: connect(c) }, `Share using ${CLOUD_NAMES[c]}`)),
+      folder
+        ? [h("p", {}, folder.mine ? "This list is shared through your OneDrive." : "You joined a list shared from another OneDrive."),
+          h("p", { role: "status" }, CLOUD_STATUS[cloud.status()] || ""),
+          cloud.status() === "signin" && h("button", { class: "main", type: "button", onclick: leave(cloud.signInAgain) }, "Sign in again"),
+          folder.mine && h("p", {}, "To invite someone: open the folder, tap Share, enter the email of their OneDrive account and allow editing. Copy the link and send it to them. They paste it here in their own app."),
+          folder.mine && h("a", { class: "btn", href: folder.url, target: "_blank", rel: "noopener" }, "Open the folder in OneDrive"),
+          h("button", { type: "button", onclick: async () => { await cloud.disconnect(); render(true); } }, "Stop sharing on this phone")]
+        : [h("p", {}, "Everything is saved on this device only."),
+          cloud.available() && [
+            h("p", {}, "To share one list, one person starts it and the other joins. Each uses their own OneDrive."),
+            h("button", { type: "button", onclick: leave(() => cloud.connect()) }, "Start a shared list"),
+            h("details", {}, h("summary", { class: "back" }, "Join a list someone shared"),
+              h("label", {}, "Paste the link they sent", link),
+              h("button", { class: "main", type: "button", onclick: leave(() => cloud.connect(link.value)) }, "Join the list"))]],
       h("button", { type: "button", onclick: () => download(`doctor-visits-${toYmd(new Date())}.json`, "application/json", exportText(store)) }, "Save a copy to a file"),
       h("button", { type: "button", onclick: () => file.click() }, "Load a copy from a file"), file),
     h("h2", {}, "Bus schedule"),
@@ -480,7 +488,7 @@ function render(stay = false) {
 /** Redraws without throwing away anything being typed. */
 const refresh = () => { if (route()[0] !== "doctor" && route()[1] !== "offices" && !view.contains(document.activeElement?.closest("input, select, textarea"))) render(true); };
 
-await cloud.finishSignIn();
+message = await cloud.finishSignIn();
 addEventListener("hashchange", () => render());
 addEventListener("storage", (e) => { if (e.key === "dr.records") { store.reload(); refresh(); } });
 addEventListener("online", () => cloud.sync());

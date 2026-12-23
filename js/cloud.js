@@ -1,6 +1,8 @@
 /**
- * Optional storage in a OneDrive or Google Drive account. Nothing goes to any other server.
- * Two people share one list by signing in to the same account on both phones.
+ * Optional sharing through a OneDrive folder. Nothing goes to any other server.
+ *
+ * One person starts the list, which makes a "Doctor Visits" folder in their OneDrive, and shares that folder.
+ * The other person signs in to their own OneDrive and pastes the folder's sharing link.
  *
  * Every device writes one file of its own (visits-<device>.json) and reads everyone else's, then merges them
  * record by record. Two devices can never overwrite each other's file.
@@ -8,14 +10,12 @@
 import { CONFIG } from "./config.js";
 import { exportText, parseExport } from "./store.js";
 
-const CHOICE = "dr.cloud"; // "microsoft" | "google" | absent
-const HINT = "dr.googleHint";
+const FOLDER_KEY = "dr.folder"; // { driveId, itemId, url, mine }: the folder this device shares through
+const PENDING = "dr.pending"; // what to do once a sign-in finishes: { link } to join a folder, {} to start one
 const AUTO = "dr.autoSignIn"; // set for this launch once an automatic sign-in was tried, so a failure cannot loop
 const RETURN = "dr.returnTo";
 const POLL_MS = 60e3;
-const GRAPH = "https://graph.microsoft.com/v1.0/me/drive/special/approot";
-const DRIVE = "https://www.googleapis.com/drive/v3/files";
-const UPLOAD = "https://www.googleapis.com/upload/drive/v3/files";
+const GRAPH = "https://graph.microsoft.com/v1.0";
 const FOLDER = "Doctor Visits";
 const isOurs = (name) => /^visits-[a-z0-9]+\.json$/.test(name);
 
@@ -28,56 +28,58 @@ async function call(fetchFn, token, url, init = {}) {
   return res;
 }
 
-export function oneDriveFiles(fetchFn, getToken) {
+const JSON_TYPE = { "Content-Type": "application/json" };
+
+export function oneDriveFiles(fetchFn, getToken, folder) {
+  const base = `${GRAPH}/drives/${encodeURIComponent(folder.driveId)}/items/${encodeURIComponent(folder.itemId)}`;
+  const content = (name) => `${base}:/${encodeURIComponent(name)}:/content`;
   return {
     async list() {
       const out = [];
-      let url = `${GRAPH}/children?$select=id,name&$top=200`;
+      let url = `${base}/children?$select=id,name&$top=200`;
       while (url) {
         const page = await (await call(fetchFn, await getToken(), url)).json();
-        out.push(...page.value.map((f) => ({ id: f.name, name: f.name })));
+        out.push(...page.value.map((f) => ({ name: f.name })));
         url = page["@odata.nextLink"];
       }
       return out;
     },
-    read: async (f) => (await call(fetchFn, await getToken(), `${GRAPH}:/${encodeURIComponent(f.name)}:/content`)).text(),
-    write: async (name, text) => {
-      await call(fetchFn, await getToken(), `${GRAPH}:/${encodeURIComponent(name)}:/content`, {
-        method: "PUT", headers: { "Content-Type": "application/json" }, body: text,
-      });
-    },
+    read: async (f) => (await call(fetchFn, await getToken(), content(f.name))).text(),
+    write: async (name, text) => { await call(fetchFn, await getToken(), content(name), { method: "PUT", headers: JSON_TYPE, body: text }); },
   };
 }
 
-export function googleFiles(fetchFn, getToken) {
-  const json = { "Content-Type": "application/json" };
-  const search = async (q) => {
-    const files = [];
-    let page = "";
-    do {
-      const url = `${DRIVE}?q=${encodeURIComponent(q)}&fields=nextPageToken,files(id,name)&pageSize=200${page && `&pageToken=${encodeURIComponent(page)}`}`;
-      const r = await (await call(fetchFn, await getToken(), url)).json();
-      files.push(...r.files);
-      page = r.nextPageToken || "";
-    } while (page);
-    return files;
-  };
-  return {
-    // drive.file only shows files this app made, so no folder filter is needed.
-    list: () => search("mimeType='application/json' and trashed=false"),
-    read: async (f) => (await call(fetchFn, await getToken(), `${DRIVE}/${f.id}?alt=media`)).text(),
-    async write(name, text, known) {
-      let id = known?.find((f) => f.name === name)?.id;
-      if (!id) {
-        const type = "application/vnd.google-apps.folder";
-        const [found] = await search(`name='${FOLDER}' and mimeType='${type}' and trashed=false`);
-        const make = async (body) => (await (await call(fetchFn, await getToken(), `${DRIVE}?fields=id`, { method: "POST", headers: json, body: JSON.stringify(body) })).json()).id;
-        const parent = found?.id || (await make({ name: FOLDER, mimeType: type }));
-        id = await make({ name, mimeType: "application/json", parents: [parent] });
-      }
-      await call(fetchFn, await getToken(), `${UPLOAD}/${id}?uploadType=media`, { method: "PATCH", headers: json, body: text });
-    },
-  };
+const asFolder = (item, mine) => ({ driveId: item.parentReference.driveId, itemId: item.id, url: item.webUrl, mine });
+
+/** Finds this person's own Doctor Visits folder, or makes it. */
+export async function startFolder(fetchFn, token) {
+  try {
+    return asFolder(await (await call(fetchFn, token, `${GRAPH}/me/drive/root:/${encodeURIComponent(FOLDER)}`)).json(), true);
+  } catch (e) {
+    if (e.status !== 404) throw e;
+  }
+  const made = await call(fetchFn, token, `${GRAPH}/me/drive/root/children`, {
+    method: "POST", headers: JSON_TYPE, body: JSON.stringify({ name: FOLDER, folder: {}, "@microsoft.graph.conflictBehavior": "fail" }),
+  });
+  return asFolder(await made.json(), true);
+}
+
+export const shareId = (link) =>
+  `u!${btoa(String.fromCharCode(...new TextEncoder().encode(link))).replace(/=+$/, "").replace(/\//g, "_").replace(/\+/g, "-")}`;
+/** The OneDrive link in a pasted message, or "". */
+export const findLink = (text) => text.match(/https:\/\/(?:1drv\.ms|onedrive\.live\.com|[\w-]+\.sharepoint\.com)\/\S+/i)?.[0] || "";
+
+/** Opens a folder someone else shared. */
+export async function joinFolder(fetchFn, token, link) {
+  let item;
+  try {
+    item = await (await call(fetchFn, token, `${GRAPH}/shares/${shareId(link)}/driveItem`, { headers: { Prefer: "redeemSharingLink" } })).json();
+  } catch (e) {
+    if ([400, 403, 404].includes(e.status)) throw new Error("That link could not be opened. Check that the folder was shared with this OneDrive account and allows editing.");
+    throw e;
+  }
+  if (!item.folder) throw new Error("That link is for a file. Share the Doctor Visits folder itself.");
+  return asFolder(item, false);
 }
 
 /** One round: read every device's copy, merge, then write ours if it is out of date. */
@@ -106,7 +108,9 @@ const loadScript = (src) => (loaded[src] ??= new Promise((ok, fail) => {
   document.head.append(s);
 }));
 
-const MS_SCOPES = ["Files.ReadWrite.AppFolder"];
+/** Your own folder needs less permission than one somebody else shared. */
+const scopesFor = (mine) => [mine ? "Files.ReadWrite" : "Files.ReadWrite.All"];
+const saved = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
 let msal;
 async function msApp() {
   if (!msal) {
@@ -123,100 +127,91 @@ async function msApp() {
   }
   return msal;
 }
-async function msToken() {
+async function msToken(mine) {
   const app = await msApp();
   const account = app.getAllAccounts()[0];
   if (!account) throw authError();
   try {
     // No hidden iframe: iPhones block it, so it would only add a long wait before the same answer.
     const cacheLookupPolicy = window.msal.CacheLookupPolicy.AccessTokenAndRefreshToken;
-    return (await app.acquireTokenSilent({ scopes: MS_SCOPES, account, cacheLookupPolicy })).accessToken;
+    return (await app.acquireTokenSilent({ scopes: scopesFor(mine), account, cacheLookupPolicy })).accessToken;
   } catch (e) { throw needsSignIn(e) ? authError() : e; }
-}
-
-let google = null; // { token, until }
-async function googleSignIn(prompt) {
-  await loadScript("https://accounts.google.com/gsi/client");
-  google = await new Promise((ok, fail) => {
-    window.google.accounts.oauth2.initTokenClient({
-      client_id: CONFIG.googleClientId, scope: "https://www.googleapis.com/auth/drive.file",
-      callback: (r) => (r.access_token ? ok({ token: r.access_token, until: Date.now() + (r.expires_in - 60) * 1000 }) : fail(authError())),
-      error_callback: () => fail(authError()),
-    }).requestAccessToken({ prompt });
-  });
-  localStorage.setItem(HINT, "1");
-}
-async function googleToken() {
-  if (!google || Date.now() > google.until) throw authError(); // a new one needs a tap: browsers block the popup otherwise
-  return google.token;
 }
 
 export function createCloud(store, onStatus) {
   let status = "", busy = null, again = false, timer;
   const set = (s) => { status = s; onStatus(); };
-  const choice = () => localStorage.getItem(CHOICE);
-  const files = () => (choice() === "google" ? googleFiles(fetch.bind(window), googleToken) : oneDriveFiles(fetch.bind(window), msToken));
+  const folder = () => saved(FOLDER_KEY);
+  const net = (...a) => fetch(...a);
 
   async function run() {
     set("saving");
     try {
-      do { again = false; await syncOnce(store, files()); } while (again);
+      do { again = false; const f = folder(); await syncOnce(store, oneDriveFiles(net, () => msToken(f.mine), f)); } while (again);
       set("saved");
     } catch (e) {
-      set(e.auth ? "signin" : navigator.onLine ? "error" : "offline");
+      set(e.auth ? "signin" : !navigator.onLine ? "offline" : [403, 404].includes(e.status) ? "noaccess" : "error");
     }
   }
   const sync = () => {
-    if (!choice()) return Promise.resolve();
+    if (!folder()) return Promise.resolve();
     if (busy) { again = true; return busy; }
     return (busy = run().finally(() => { busy = null; }));
   };
-  const signInRedirect = async (options) => {
-    sessionStorage.setItem(RETURN, options.loginHint ? location.hash || "#/" : "#/settings");
-    await (await msApp()).loginRedirect({ scopes: MS_SCOPES, ...options });
+  const signInRedirect = async (mine, options, returnTo) => {
+    sessionStorage.setItem(RETURN, returnTo);
+    await (await msApp()).loginRedirect({ scopes: scopesFor(mine), ...options });
   };
-  setInterval(() => { if (!document.hidden && choice() && status !== "signin") sync(); }, POLL_MS);
-  store.onChange((local) => { if (local && choice()) { clearTimeout(timer); timer = setTimeout(sync, 1500); } });
+  setInterval(() => { if (!document.hidden && folder() && status !== "signin") sync(); }, POLL_MS);
+  store.onChange((local) => { if (local && folder()) { clearTimeout(timer); timer = setTimeout(sync, 1500); } });
 
   return {
-    choice, sync,
+    folder, sync,
     status: () => status,
-    offered: () => [CONFIG.microsoftClientId && "microsoft", CONFIG.googleClientId && "google"].filter(Boolean),
-    /** Finishes a Microsoft sign-in if this page load is the return from one. */
+    available: () => !!CONFIG.microsoftClientId,
+    /** Finishes a sign-in if this page load is the return from one. Resolves to a message to show, or "". */
     async finishSignIn() {
-      if (!CONFIG.microsoftClientId || !/[#&](code|error)=/.test(location.hash)) return;
+      if (!CONFIG.microsoftClientId || !/[#&](code|error)=/.test(location.hash)) return "";
+      let message = "";
+      const pending = saved(PENDING);
       try {
         const r = await (await msApp()).handleRedirectPromise();
-        if (r?.account) { localStorage.setItem(CHOICE, "microsoft"); sessionStorage.removeItem(AUTO); }
-      } catch { status = "signin"; }
+        if (!r?.account) throw new Error("Sign-in did not finish. Please try again.");
+        sessionStorage.removeItem(AUTO);
+        if (pending) {
+          const f = pending.link ? await joinFolder(net, r.accessToken, pending.link) : await startFolder(net, r.accessToken);
+          localStorage.setItem(FOLDER_KEY, JSON.stringify(f));
+        }
+      } catch (e) {
+        if (!pending) status = "signin";
+        message = e.errorCode ? "Sign-in did not finish. Please try again." : e.message;
+      }
+      localStorage.removeItem(PENDING);
       history.replaceState(null, "", sessionStorage.getItem(RETURN) || "#/settings");
+      return message;
     },
     /** First sync after opening. If the daily sign-in ran out, goes straight back to the same account, once, usually with nothing to type. */
     async start() {
       await sync();
-      if (choice() !== "microsoft" || status !== "signin" || sessionStorage.getItem(AUTO)) return;
+      if (!folder() || status !== "signin" || sessionStorage.getItem(AUTO)) return;
       const loginHint = (await msApp()).getAllAccounts()[0]?.username;
       if (!loginHint || /^#\/(doctor\/|schedule)/.test(location.hash)) return; // never leave a page someone is filling in
       sessionStorage.setItem(AUTO, "1");
-      await signInRedirect({ loginHint });
+      await signInRedirect(folder().mine, { loginHint }, location.hash || "#/");
     },
-    /** Must be called straight from a tap. */
-    async connect(which) {
-      if (which === "microsoft") {
-        await signInRedirect({ prompt: "select_account" });
-        return;
-      }
-      await googleSignIn(localStorage.getItem(HINT) ? "" : "consent");
-      localStorage.setItem(CHOICE, "google");
-      await sync();
+    /** Leaves for the sign-in page. With text, joins the folder whose link is in it; without, starts a new list. */
+    async connect(text) {
+      const link = text === undefined ? "" : findLink(text);
+      if (text !== undefined && !link) throw new Error("Paste the link from OneDrive. It starts with https://1drv.ms or https://onedrive.live.com.");
+      localStorage.setItem(PENDING, JSON.stringify(link ? { link } : {}));
+      await signInRedirect(!link, { prompt: "select_account" }, "#/settings");
     },
+    signInAgain: () => signInRedirect(folder().mine, { prompt: "select_account" }, "#/settings"),
+    /** Stops sharing on this device. The folder and everything on this device stay. */
     async disconnect() {
-      const was = choice();
-      localStorage.removeItem(CHOICE);
-      localStorage.removeItem(HINT);
+      localStorage.removeItem(FOLDER_KEY);
       clearTimeout(timer);
-      google = null;
-      if (was === "microsoft") { try { await (await msApp()).clearCache(); } catch { /* already gone */ } }
+      try { await (await msApp()).clearCache(); } catch { /* already gone */ }
       set("");
     },
   };

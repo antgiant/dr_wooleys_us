@@ -4,7 +4,7 @@ process.env.TZ = "America/New_York";
 const { timesOn, areaFromAddress, firstRideDay, holidayOn, readyBy, toTime, AREAS } = await import("../js/schedule.js");
 const { createStore, mergeRecords, exportText, parseExport } = await import("../js/store.js");
 const { eventFor, shortcutLink, icsFor } = await import("../js/calendar.js");
-const { needsSignIn, syncOnce, oneDriveFiles, googleFiles } = await import("../js/cloud.js");
+const { findLink, joinFolder, needsSignIn, oneDriveFiles, shareId, startFolder, syncOnce } = await import("../js/cloud.js");
 
 const NOW = new Date(2026, 11, 23, 16, 0); // Wednesday
 const ends = (ymd, area) => { const t = timesOn(ymd, area, NOW); return t.length ? [t[0], t.at(-1)] : null; };
@@ -87,45 +87,32 @@ function fakeOneDrive() {
   const files = {};
   return async (url, init) => {
     if (/\/children/.test(url)) return reply({ value: Object.keys(files).map((name) => ({ name })) });
-    const name = url.match(/approot:\/(.+):\/content/)[1];
+    const name = url.match(/items\/F:\/(.+):\/content/)[1];
     if (init.method === "PUT") { files[name] = init.body; return reply({}); }
     return reply(files[name]);
   };
 }
-function fakeGoogle() {
-  const files = []; // { id, name, mimeType, body }
-  return async (url, init) => {
-    const u = new URL(url);
-    if (init.method === "POST") { const f = { id: `f${files.length}`, ...JSON.parse(init.body) }; files.push(f); return reply({ id: f.id }); }
-    const id = u.pathname.split("/files/")[1];
-    if (init.method === "PATCH") { files.find((f) => f.id === id).body = init.body; return reply({}); }
-    if (id) return reply(files.find((f) => f.id === id).body);
-    const type = u.searchParams.get("q").match(/mimeType='([^']+)'/)[1];
-    return reply({ files: files.filter((f) => f.mimeType === type) });
-  };
-}
-for (const [name, make, fake] of [["OneDrive", oneDriveFiles, fakeOneDrive], ["Google Drive", googleFiles, fakeGoogle]]) {
-  test(`${name}: two devices end up with the same records`, async () => {
-    const files = make(fake(), async () => "token");
-    const a = createStore(memory()), b = createStore(memory());
-    a.put({ id: "a", kind: "doctor", specialty: "Eyes", name: "A", offices: [] });
-    b.put({ id: "b", kind: "doctor", specialty: "Skin", name: "B", offices: [] });
-    await syncOnce(a, files); await syncOnce(b, files); await syncOnce(a, files);
-    assert.equal(a.doctors().length, 2);
-    b.remove("a"); await syncOnce(b, files); await syncOnce(a, files);
-    assert.deepEqual(a.all(), b.all());
-    assert.equal(a.doctors().length, 1);
-  });
-}
+const FOLDER = { driveId: "D", itemId: "F" };
+test("two devices end up with the same records", async () => {
+  const files = oneDriveFiles(fakeOneDrive(), async () => "token", FOLDER);
+  const a = createStore(memory()), b = createStore(memory());
+  a.put({ id: "a", kind: "doctor", specialty: "Eyes", name: "A", offices: [] });
+  b.put({ id: "b", kind: "doctor", specialty: "Skin", name: "B", offices: [] });
+  await syncOnce(a, files); await syncOnce(b, files); await syncOnce(a, files);
+  assert.equal(a.doctors().length, 2);
+  b.remove("a"); await syncOnce(b, files); await syncOnce(a, files);
+  assert.deepEqual(a.all(), b.all());
+  assert.equal(a.doctors().length, 1);
+});
 test("an expired sign-in is reported as one", async () => {
-  await assert.rejects(syncOnce(createStore(memory()), oneDriveFiles(async () => reply({}, 401), async () => "t")), (e) => e.auth === true);
+  await assert.rejects(syncOnce(createStore(memory()), oneDriveFiles(async () => reply({}, 401), async () => "t", FOLDER)), (e) => e.auth === true);
 });
 test("only connection problems avoid the sign-in prompt", () => {
   for (const c of ["invalid_grant", "interaction_required", "no_tokens_found"]) assert.equal(needsSignIn({ errorCode: c }), true, c);
   for (const c of ["no_network_connectivity", "post_request_failed", "network_error", "endpoints_resolution_error"]) assert.equal(needsSignIn({ errorCode: c }), false, c);
 });
 test("two people changing different things at once both keep their change", async () => {
-  const files = oneDriveFiles(fakeOneDrive(), async () => "token");
+  const files = oneDriveFiles(fakeOneDrive(), async () => "token", FOLDER);
   const mom = createStore(memory()), kid = createStore(memory());
   mom.put({ id: "d", kind: "doctor", specialty: "Eyes", name: "A", offices: [] });
   await syncOnce(mom, files); await syncOnce(kid, files);
@@ -136,4 +123,21 @@ test("two people changing different things at once both keep their change", asyn
   assert.deepEqual(mom.all(), kid.all());
   assert.equal(mom.get("d").name, "A. New");
   assert.equal(kid.visits().length, 1);
+});
+test("starting a list reuses the folder, or makes it once", async () => {
+  const item = { id: "F", parentReference: { driveId: "D" }, webUrl: "https://onedrive.live.com/x", folder: {} };
+  let made = 0;
+  const none = async (url, init) => (init.method === "POST" ? (made++, reply(item, 201)) : reply({}, 404));
+  assert.deepEqual(await startFolder(none, "t"), { driveId: "D", itemId: "F", url: item.webUrl, mine: true });
+  await startFolder(async (url, init) => { assert.notEqual(init.method, "POST"); return reply(item); }, "t");
+  assert.equal(made, 1);
+});
+test("joining needs a folder link this account can open", async () => {
+  const item = { id: "F", parentReference: { driveId: "D" }, folder: {} };
+  assert.equal((await joinFolder(async () => reply(item), "t", "https://1drv.ms/f/a")).mine, false);
+  await assert.rejects(joinFolder(async () => reply({}, 403), "t", "https://1drv.ms/f/a"), /could not be opened/);
+  await assert.rejects(joinFolder(async () => reply({ ...item, folder: undefined }), "t", "https://1drv.ms/f/a"), /for a file/);
+  assert.equal(findLink("Patty shared a folder: https://1drv.ms/f/c/abc?e=1 with you"), "https://1drv.ms/f/c/abc?e=1");
+  assert.equal(findLink("https://example.com/1drv.ms/"), "");
+  assert.match(shareId("https://1drv.ms/f/a?>~~"), /^u![\w-]+$/);
 });
