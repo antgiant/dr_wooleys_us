@@ -116,16 +116,16 @@ test("only connection problems avoid the sign-in prompt", () => {
 });
 test("two people changing different things at once both keep their change", async () => {
   const files = oneDriveFiles(fakeOneDrive(), async () => "token", FOLDER);
-  const mom = createStore(memory()), kid = createStore(memory());
-  mom.put({ id: "d", kind: "doctor", specialty: "Eyes", name: "A", offices: [] });
-  await syncOnce(mom, files); await syncOnce(kid, files);
-  mom.put({ id: "v", kind: "visit", date: "2027-01-04", time: "10:00" });
-  kid.put({ ...kid.get("d"), name: "A. New" });
-  await Promise.all([syncOnce(mom, files), syncOnce(kid, files)]);
-  await syncOnce(mom, files); await syncOnce(kid, files);
-  assert.deepEqual(mom.all(), kid.all());
-  assert.equal(mom.get("d").name, "A. New");
-  assert.equal(kid.visits().length, 1);
+  const first = createStore(memory()), second = createStore(memory());
+  first.put({ id: "d", kind: "doctor", specialty: "Eyes", name: "A", offices: [] });
+  await syncOnce(first, files); await syncOnce(second, files);
+  first.put({ id: "v", kind: "visit", date: "2027-01-04", time: "10:00" });
+  second.put({ ...second.get("d"), name: "A. New" });
+  await Promise.all([syncOnce(first, files), syncOnce(second, files)]);
+  await syncOnce(first, files); await syncOnce(second, files);
+  assert.deepEqual(first.all(), second.all());
+  assert.equal(first.get("d").name, "A. New");
+  assert.equal(second.visits().length, 1);
 });
 test("starting a list reuses the folder, or makes it once", async () => {
   const item = { id: "F", parentReference: { driveId: "D" }, webUrl: "https://onedrive.live.com/x", folder: {} };

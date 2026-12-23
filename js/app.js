@@ -507,7 +507,8 @@ function settings() {
       h("button", { type: "button", onclick: () => file.click() }, "Load a copy from a file"), file),
     h("h2", {}, "Bus schedule"),
     h("section", { class: "card" },
-      h("p", {}, h("b", {}, bus().name)),
+      currentLabel(),
+      h("p", { class: "when" }, bus().name),
       h("a", { class: "btn", href: "#/schedules" }, "Change or add a schedule"),
       areasOf(bus()).map((a) => h("p", {}, h("b", {}, a), rideGroups(versionOn(bus(), toYmd(new Date())), a).map((g) => [h("br"), `${and(g.days.map((d) => `${d}s`))}, ${g.hours}`])))),
   ];
@@ -517,20 +518,28 @@ function settings() {
 
 const useSchedule = (id) => store.put({ ...store.settings(), id: "settings", kind: "settings", scheduleId: id });
 
+const currentLabel = () => h("p", { class: "ready" }, "✓ Current schedule");
+function scheduleCard(s, isCurrent) {
+  const now = versionOn(s, toYmd(new Date()));
+  return h("section", { class: `card ${isCurrent ? "current" : ""}` },
+    isCurrent && currentLabel(),
+    h("p", { class: "when" }, s.name),
+    !isCurrent && h("button", { type: "button", class: "main", onclick: () => { attempt(() => useSchedule(s.id)); render(); } }, "Use this schedule"),
+    s.versions.map((v, i) => h("a", { class: "btn", href: `#/schedules/${s.id}/${i}` },
+      s.versions.length === 1 ? "Edit" : v === now ? "Edit the hours used now" : `Edit hours ${v.from > now.from ? "starting" : "from before"} ${shortDate(v.from > now.from ? v.from : now.from)}`)),
+    h("a", { class: "btn", href: `#/schedules/${s.id}/new` }, "Add new hours for a later date"));
+}
+
 function schedules() {
   const current = bus();
+  const others = store.schedules().filter((s) => s.id !== current.id);
   return [
     back("#/settings", "Settings"),
     h("h1", {}, "Bus schedules"),
-    store.schedules().map((s) => h("section", { class: "card" },
-      h("strong", {}, s.name),
-      s.id === current.id
-        ? h("p", { class: "ready" }, "In use")
-        : h("button", { type: "button", onclick: () => { attempt(() => useSchedule(s.id)); render(true); } }, "Use this schedule"),
-      s.versions.map((v, i) => h("a", { class: "btn", href: `#/schedules/${s.id}/${i}` },
-        s.versions.length > 1 ? `Edit hours from ${longDate(v.from)}` : "Edit")),
-      h("a", { class: "btn", href: `#/schedules/${s.id}/new` }, "Add new hours for a later date"))),
-    h("a", { class: "btn main", href: "#/schedules/new" }, "Add a schedule for another place"),
+    scheduleCard(current, true),
+    others.length > 0 && h("h2", {}, "Other schedules"),
+    others.map((s) => scheduleCard(s, false)),
+    h("a", { class: "btn main", href: "#/schedules/new" }, "Add New"),
   ];
 }
 

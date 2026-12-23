@@ -11,7 +11,7 @@
 export const DEFAULT_SCHEDULE = {
   id: "schedule-default",
   kind: "schedule",
-  name: "Bus schedule",
+  name: "Cascade Heights",
   notice: 24, // hours of notice a doctor ride needs
   wait: 60, // minutes to be waiting before the appointment
   versions: [{
