@@ -13,14 +13,12 @@ On the device, in the browser's own storage. It can also be shared through a One
 
 ## Rules it follows
 
-From the transportation schedule effective 7/30/2026, in [`js/schedule.js`](js/schedule.js):
-
 - Each area has its own days and hours. The hours are read as the earliest and latest appointment times.
-- Rides need 24 hours' notice, so sooner times are not offered.
-- Riders wait downstairs an hour before the appointment.
-- The app warns about holidays, because the printed schedule does not mention them.
+- Rides need notice (24 hours to begin with), so sooner times are not offered.
+- Riders are ready an hour before the appointment.
+- The app warns about holidays, because printed schedules do not mention them.
 
-When a new schedule comes out, edit `js/schedule.js` and the table in `tests/app.test.js`.
+Schedules are edited in the app, under **Settings > Change or add a schedule**: change the hours, enter new hours ahead of the day they start, or add a schedule for another place and switch to it. They are kept and shared with everything else. The one the app starts with (effective 7/30/2026) is in [`js/schedule.js`](js/schedule.js).
 
 ## Working on it
 

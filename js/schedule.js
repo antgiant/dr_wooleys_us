@@ -1,27 +1,35 @@
 /**
- * The medical transportation schedule and the rules for using it.
- * Source: "Scheduled Transportation", effective 7/30/2026.
- * When a new schedule comes out, change EFFECTIVE and RIDES here. Nothing else needs to change.
+ * Bus schedules for medical appointments and the rules for using them.
+ *
+ * A schedule belongs to one place and is a record people edit in the app:
+ *   { id, kind: "schedule", name, notice: hours, wait: minutes, versions: [{ from: "YYYY-MM-DD", rides: [...] }] }
+ * versions are in date order. A new version takes over on its `from` date, so new hours can be entered ahead of time.
+ * A ride is { days: [0-6], first: "HH:MM", last: "HH:MM", areas: [names] }: the earliest and latest appointment times.
  */
-export const EFFECTIVE = "2026-07-30";
 
-/** day: 0 = Sunday ... 6 = Saturday. first/last: earliest and latest appointment time. */
-export const RIDES = [
-  { day: 1, first: "09:00", last: "15:00", areas: ["Longwood", "Altamonte Springs"] },
-  { day: 1, first: "09:00", last: "14:30", areas: ["Sanford", "Lake Mary", "Winter Springs", "Tuskawilla / Red Bug"] },
-  { day: 1, first: "09:00", last: "14:00", areas: ["Oviedo"] },
-  { day: 3, first: "09:00", last: "15:00", areas: ["Longwood", "Altamonte Springs"] },
-  { day: 3, first: "09:00", last: "14:30", areas: ["Winter Park", "Maitland", "Lake Mary", "Orlando"] },
-  { day: 4, first: "09:00", last: "15:00", areas: ["Longwood", "Altamonte Springs"] },
-  { day: 4, first: "09:00", last: "14:30", areas: ["Winter Park", "Maitland", "Apopka", "Orlando"] },
-];
+/** What the app starts with, until someone edits it in Settings. */
+export const DEFAULT_SCHEDULE = {
+  id: "schedule-default",
+  kind: "schedule",
+  name: "Bus schedule",
+  notice: 24, // hours of notice a doctor ride needs
+  wait: 60, // minutes to be waiting before the appointment
+  versions: [{
+    from: "2026-07-30",
+    rides: [
+      { days: [1], first: "09:00", last: "15:00", areas: ["Longwood", "Altamonte Springs"] },
+      { days: [1], first: "09:00", last: "14:30", areas: ["Sanford", "Lake Mary", "Winter Springs", "Tuskawilla / Red Bug"] },
+      { days: [1], first: "09:00", last: "14:00", areas: ["Oviedo"] },
+      { days: [3], first: "09:00", last: "15:00", areas: ["Longwood", "Altamonte Springs"] },
+      { days: [3], first: "09:00", last: "14:30", areas: ["Winter Park", "Maitland", "Lake Mary", "Orlando"] },
+      { days: [4], first: "09:00", last: "15:00", areas: ["Longwood", "Altamonte Springs"] },
+      { days: [4], first: "09:00", last: "14:30", areas: ["Winter Park", "Maitland", "Apopka", "Orlando"] },
+    ],
+  }],
+};
 
-export const NOTICE_HOURS = 24; // doctor rides need 24 hours' notice
-export const WAIT_MINUTES = 60; // be downstairs at least an hour before the appointment
 export const STEP_MINUTES = 15;
 export const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-
-export const AREAS = [...new Set(RIDES.flatMap((r) => r.areas))].sort();
 
 const toMin = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const two = (n) => String(n).padStart(2, "0");
@@ -35,15 +43,18 @@ export const toDate = (ymd, time = "12:00") => {
 export const toYmd = (date) => `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
 export const toTime = (date) => `${two(date.getHours())}:${two(date.getMinutes())}`;
 
-export const ridesFor = (area) => RIDES.filter((r) => r.areas.includes(area));
+/** The version in force on a day. Days before the first version use the first one. */
+export const versionOn = (bus, ymd) => bus.versions.findLast((v) => v.from <= ymd) || bus.versions[0];
+export const areasOf = (bus) => [...new Set(bus.versions.flatMap((v) => v.rides.flatMap((r) => r.areas)))].sort();
+export const ridesFor = (version, area) => version.rides.filter((r) => r.areas.includes(area));
 
 /** Appointment times ("HH:MM") the bus can make on a day, leaving out anything inside the notice period. */
-export function timesOn(ymd, area, now = new Date()) {
+export function timesOn(bus, ymd, area, now = new Date()) {
   const weekday = toDate(ymd).getDay();
-  const earliest = now.getTime() + NOTICE_HOURS * 3600e3;
+  const earliest = now.getTime() + bus.notice * 3600e3;
   const out = new Set();
-  for (const r of ridesFor(area)) {
-    if (r.day !== weekday) continue;
+  for (const r of ridesFor(versionOn(bus, ymd), area)) {
+    if (!r.days.includes(weekday)) continue;
     for (let m = toMin(r.first); m <= toMin(r.last); m += STEP_MINUTES) {
       const t = minToTime(m);
       if (toDate(ymd, t).getTime() >= earliest) out.add(t);
@@ -52,28 +63,28 @@ export function timesOn(ymd, area, now = new Date()) {
   return [...out].sort();
 }
 
-/** First day on or after `now` with a time available. */
-export function firstRideDay(area, now = new Date()) {
-  for (let i = 0; i < 21; i++) {
+/** First day in the next two months with a time available. */
+export function firstRideDay(bus, area, now = new Date()) {
+  for (let i = 0; i < 62; i++) {
     const ymd = toYmd(new Date(now.getFullYear(), now.getMonth(), now.getDate() + i, 12));
-    if (timesOn(ymd, area, now).length) return ymd;
+    if (timesOn(bus, ymd, area, now).length) return ymd;
   }
   return null;
 }
 
-export function readyBy(ymd, time) {
-  return new Date(toDate(ymd, time).getTime() - WAIT_MINUTES * 60e3);
+export function readyBy(bus, ymd, time) {
+  return new Date(toDate(ymd, time).getTime() - bus.wait * 60e3);
 }
 
 /**
  * The area named in an address. The city comes after the street, so the last name mentioned wins
  * ("100 Lake Mary Blvd, Sanford" is Sanford).
  */
-export function areaFromAddress(address) {
+export function areaFromAddress(areas, address) {
   const text = address.toLowerCase();
   let best = "";
   let at = -1;
-  for (const area of AREAS) {
+  for (const area of areas) {
     for (const part of area.toLowerCase().split(" / ")) {
       const i = text.lastIndexOf(part);
       if (i > at) { at = i; best = area; }

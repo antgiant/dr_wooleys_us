@@ -1,6 +1,6 @@
 import { CONFIG } from "./config.js";
 import {
-  AREAS, DAY_NAMES, EFFECTIVE, areaFromAddress, firstRideDay, holidayOn, readyBy, ridesFor, timesOn, toDate, toTime, toYmd,
+  DAY_NAMES, DEFAULT_SCHEDULE, areaFromAddress, areasOf, firstRideDay, holidayOn, readyBy, ridesFor, timesOn, toDate, toTime, toYmd, versionOn,
 } from "./schedule.js";
 import { createStore, exportText, newId, parseExport } from "./store.js";
 import { createCalendarLog, eventFor, icsFor, niceTime, removeLink, setLink } from "./calendar.js";
@@ -9,6 +9,8 @@ import { createCloud } from "./cloud.js";
 const store = createStore(localStorage);
 const cloud = createCloud(store, () => { if (["", "settings"].includes(route()[0])) refresh(); });
 const calendar = createCalendarLog(localStorage);
+/** The bus schedule in use. */
+const bus = () => store.schedule();
 const view = document.getElementById("view");
 
 // ---- small helpers ----
@@ -31,6 +33,7 @@ const route = () => location.hash.replace(/^#\/?/, "").split("/").map((p) => { t
 const longDate = (ymd) => toDate(ymd).toLocaleDateString("en-US", {
   weekday: "long", month: "long", day: "numeric", year: Math.abs(toDate(ymd) - Date.now()) > 300 * 864e5 ? "numeric" : undefined,
 });
+const shortDate = (ymd) => toDate(ymd).toLocaleDateString("en-US", { month: "long", day: "numeric" });
 const telLink = (phone) => `tel:${phone.replace(/[^\d+,;#*]/g, "")}`;
 const callButton = (phone, label, cls = "") => phone && h("a", { class: `btn ${cls}`, href: telLink(phone) }, label);
 const back = (href, text = "Back") => h("a", { class: "back", href }, `‹ ${text}`);
@@ -59,13 +62,13 @@ function download(name, type, text) {
 }
 
 /** The days the bus goes to an area, grouped by hours: [{ days: ["Monday", ...], hours: "9:00 AM to 3:00 PM" }]. */
-function rideGroups(area) {
+function rideGroups(version, area) {
   const groups = new Map();
-  for (const r of ridesFor(area)) {
+  for (const r of ridesFor(version, area)) {
     const hours = `${niceTime(r.first)} to ${niceTime(r.last)}`;
-    groups.set(hours, [...(groups.get(hours) || []), DAY_NAMES[r.day]]);
+    groups.set(hours, [...(groups.get(hours) || []), ...r.days]);
   }
-  return [...groups].map(([hours, days]) => ({ days, hours }));
+  return [...groups].map(([hours, days]) => ({ days: [...new Set(days)].sort().map((d) => DAY_NAMES[d]), hours }));
 }
 
 // ---- Visits (home) ----
@@ -74,7 +77,8 @@ function visitCard(v) {
   return h("a", { class: "card", href: `#/visit/${v.id}` },
     h("p", { class: "when" }, longDate(v.date), h("br"), niceTime(v.time)),
     h("p", {}, v.doctorName, h("br"), h("span", { class: "soft" }, v.specialty)),
-    !isPast(v) && h("p", { class: "ready" }, `Be downstairs by ${niceTime(toTime(readyBy(v.date, v.time)))}`),
+    !isPast(v) && h("p", { class: "ready" }, `Be downstairs by ${niceTime(toTime(readyBy(bus(), v.date, v.time)))}`),
+    stranded(v) && strandedNote(),
     !isPast(v) && (!(v.calendarAt && v.deskTold) || calendar.state(v) === "old") && h("p", { class: "note" }, "This visit still has a step to finish."));
 }
 
@@ -116,8 +120,14 @@ function home() {
 const officeHref = (d, o, visitId) => `#/schedule/doctor/${d.id}/${o.id}${visitId ? `/${visitId}` : ""}`;
 const officesHref = (d, visitId) => `#/schedule/offices/${d.id}${visitId ? `/${visitId}` : ""}`;
 const mapSearch = (d) => `https://maps.apple.com/search?query=${encodeURIComponent(`${d.name} ${d.specialty}`)}`;
+/** True for a coming visit the bus no longer covers, because the schedule changed after it was saved. */
+const stranded = (v) => {
+  const area = store.get(v.doctorId)?.offices.find((o) => o.address === v.address)?.area;
+  return !isPast(v) && !!area && area !== "none" && !busCanMake(area, v);
+};
+const strandedNote = () => h("p", { class: "note" }, h("b", {}, "The bus schedule changed. "), "The bus may not go at this day and time.");
 /** True if the bus can make this day and time at an area, whatever the notice. */
-const busCanMake = (area, v) => timesOn(v.date, area, new Date(0)).includes(v.time);
+const busCanMake = (area, v) => timesOn(bus(), v.date, area, new Date(0)).includes(v.time);
 
 function specialties() {
   const groups = bySpecialty();
@@ -188,7 +198,7 @@ function chooseTime(docId, officeId, visitId) {
   const o = d?.offices.find((x) => x.id === officeId);
   if (!o || (visitId && !v)) return specialties();
   const key = `${docId}/${officeId}/${visitId}`;
-  if (pick.key !== key) pick = { key, month: (firstRideDay(o.area) || toYmd(new Date())).slice(0, 7), day: "", time: "", office: officeId };
+  if (pick.key !== key) pick = { key, month: (firstRideDay(bus(), o.area) || toYmd(new Date())).slice(0, 7), day: "", time: "", office: officeId };
   if (pick.time) return confirmVisit(d, o, v);
 
   const head = [
@@ -199,7 +209,7 @@ function chooseTime(docId, officeId, visitId) {
     h("div", { class: "card" }, h("p", {}, h("b", {}, o === d.offices[0] ? "Usual office" : "Different office"), h("br"), h("span", { class: "address" }, o.address)),
       h("a", { class: "btn", href: officesHref(d, v?.id) }, "Change office")),
   ];
-  if (!ridesFor(o.area).length) {
+  if (!bus().versions.some((x) => ridesFor(x, o.area).length)) {
     return [...head, h("div", { class: "card note" }, h("p", {}, "The bus schedule does not list this office's area, so there are no ride times to show."),
       h("p", {}, "Call the front desk to ask about a ride.")),
       callButton(store.settings().frontDesk, "Call the front desk"),
@@ -208,11 +218,23 @@ function chooseTime(docId, officeId, visitId) {
   return [
     ...head,
     callButton(o.phone, [h("span", {}, "Call Office"), h("span", { class: "number" }, o.phone)], "main call"),
-    h("section", { class: "rides", "aria-label": "Bus days and times" },
-      rideGroups(o.area).map((g) => h("p", {}, g.days.map((d) => h("span", { class: "day" }, d)), h("span", { class: "hours" }, g.hours)))),
+    ridesBox(o.area),
     monthView(o.area),
     pick.day && timesView(o.area),
   ];
+}
+
+/** Bus days and hours for the month on screen. If they change during it, both sets show, each with its dates. */
+function ridesBox(area) {
+  const [y, m] = pick.month.split("-").map(Number);
+  const first = toYmd(new Date(Math.max(new Date(y, m - 1, 1, 12), new Date())));
+  const last = toYmd(new Date(y, m, 0, 12));
+  const now = versionOn(bus(), first);
+  const shown = bus().versions.filter((v) => v === now || (v.from > first && v.from <= last));
+  return h("section", { class: "rides", "aria-label": "Bus days and times" }, shown.map((v) => [
+    shown.length > 1 && h("p", { class: "from" }, v === now ? `Before ${shortDate(shown[1].from)}` : `From ${shortDate(v.from)}`),
+    rideGroups(v, area).map((g) => h("p", {}, g.days.map((d) => h("span", { class: "day" }, d)), h("span", { class: "hours" }, g.hours))),
+    !ridesFor(v, area).length && h("p", {}, "No rides to this area")]));
 }
 
 function monthView(area) {
@@ -224,7 +246,7 @@ function monthView(area) {
   const cells = Array.from({ length: new Date(y, m - 1, 1).getDay() }, () => h("span"));
   for (let i = 1; i <= new Date(y, m, 0).getDate(); i++) {
     const ymd = toYmd(new Date(y, m - 1, i, 12));
-    cells.push(timesOn(ymd, area).length
+    cells.push(timesOn(bus(), ymd, area).length
       ? h("button", {
         type: "button", "aria-pressed": String(pick.day === ymd), "aria-label": longDate(ymd),
         onclick: () => { pick.day = ymd; render(true); document.getElementById("times").scrollIntoView({ behavior: "smooth" }); },
@@ -240,7 +262,7 @@ function monthView(area) {
 }
 
 function timesView(area) {
-  const times = timesOn(pick.day, area);
+  const times = timesOn(bus(), pick.day, area);
   const button = (t) => h("button", { type: "button", "aria-label": niceTime(t), onclick: () => { pick.time = t; render(); } }, niceTime(t).slice(0, -3));
   const am = times.filter((t) => t < "12:00"), pm = times.filter((t) => t >= "12:00");
   const holiday = holidayOn(pick.day);
@@ -260,7 +282,7 @@ function confirmVisit(d, o, old) {
       h("p", { class: "when" }, longDate(pick.day), h("br"), niceTime(pick.time)),
       h("p", {}, h("b", {}, d.name), h("br"), d.specialty),
       h("p", { class: "address" }, o.address),
-      h("p", { class: "ready" }, `Be downstairs by ${niceTime(toTime(readyBy(pick.day, pick.time)))}`)),
+      h("p", { class: "ready" }, `Be downstairs by ${niceTime(toTime(readyBy(bus(), pick.day, pick.time)))}`)),
     h("button", {
       class: "main", type: "button", onclick: () => attempt(() => {
         const v = store.put({
@@ -281,7 +303,7 @@ function visitPage(id) {
   const v = store.get(id);
   if (!v) return home();
   const s = store.settings();
-  const ev = eventFor(v, s.visitMinutes);
+  const ev = eventFor(v, bus(), s.visitMinutes);
   const mark = (change) => attempt(() => store.put({ ...store.get(id), ...change }));
   const past = isPast(v);
   const inCalendar = calendar.state(v);
@@ -296,7 +318,8 @@ function visitPage(id) {
     h("div", { class: "card" },
       h("p", { class: "when" }, longDate(v.date), h("br"), niceTime(v.time)),
       h("p", { class: "address" }, v.address),
-      !past && h("p", { class: "ready" }, `Be downstairs by ${niceTime(toTime(readyBy(v.date, v.time)))}`),
+      !past && h("p", { class: "ready" }, `Be downstairs by ${niceTime(toTime(readyBy(bus(), v.date, v.time)))}`),
+      stranded(v) && strandedNote(),
       callButton(v.phone, "Call the doctor's office")),
     !past && h("section", { class: `card step ${inCalendar === "current" ? "done" : ""}` },
       h("span", { class: "num" }, inCalendar === "current" ? "✓" : "1"),
@@ -316,7 +339,7 @@ function visitPage(id) {
       h("div", {},
         h("h2", {}, v.deskTold ? "The front desk knows" : "Tell the front desk"),
         v.moved && !v.deskTold && h("p", {}, h("b", {}, "Tell them this visit changed.")),
-        !v.deskTold && h("p", {}, "Give them the day, time and address so the bus is saved for you. They need at least 24 hours' notice."),
+        !v.deskTold && h("p", {}, `Give them the day, time and address so the bus is saved for you. They need at least ${bus().notice} hours' notice.`),
         !v.deskTold && callButton(s.frontDesk, "Call the front desk", "main"),
         h("button", { type: "button", onclick: () => { mark({ deskTold: !v.deskTold }); render(true); } }, v.deskTold ? "Not yet, undo this" : "I told them"))),
     !past && store.get(v.doctorId) && h("a", { class: "btn", href: officesHref(store.get(v.doctorId), v.id) }, "Change office"),
@@ -356,14 +379,17 @@ function filledIn(form) {
 }
 
 function officeFields(o, n, title = n ? "Another office" : "Usual office") {
+  const areas = areasOf(bus());
+  const gone = o.area && o.area !== "none" && !areas.includes(o.area); // set up under another schedule
   const area = h("select", { name: "area", required: true },
-    h("option", { value: "" }, "Choose the area"), AREAS.map((a) => h("option", { value: a }, a)), h("option", { value: "none" }, "Somewhere else"));
+    h("option", { value: "" }, "Choose the area"), areas.map((a) => h("option", { value: a }, a)),
+    gone && h("option", { value: o.area }, `${o.area} (not on this schedule)`), h("option", { value: "none" }, "Somewhere else"));
   area.value = o.area || "";
   let chosen = !!o.area;
   area.addEventListener("change", () => { chosen = !!area.value; });
   const address = h("textarea", {
     name: "address", rows: 3, required: true, autocomplete: "off",
-    oninput: () => { if (!chosen) area.value = areaFromAddress(address.value); },
+    oninput: () => { if (!chosen) area.value = areaFromAddress(areas, address.value); },
   });
   address.value = o.address || "";
   const box = h("fieldset", { "data-office": o.id || newId() },
@@ -481,8 +507,99 @@ function settings() {
       h("button", { type: "button", onclick: () => file.click() }, "Load a copy from a file"), file),
     h("h2", {}, "Bus schedule"),
     h("section", { class: "card" },
-      h("p", { class: "soft" }, `From the schedule effective ${toDate(EFFECTIVE).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}.`),
-      AREAS.map((a) => h("p", {}, h("b", {}, a), rideGroups(a).map((g) => [h("br"), `${and(g.days.map((d) => `${d}s`))}, ${g.hours}`])))),
+      h("p", {}, h("b", {}, bus().name)),
+      h("a", { class: "btn", href: "#/schedules" }, "Change or add a schedule"),
+      areasOf(bus()).map((a) => h("p", {}, h("b", {}, a), rideGroups(versionOn(bus(), toYmd(new Date())), a).map((g) => [h("br"), `${and(g.days.map((d) => `${d}s`))}, ${g.hours}`])))),
+  ];
+}
+
+// ---- Bus schedules ----
+
+const useSchedule = (id) => store.put({ ...store.settings(), id: "settings", kind: "settings", scheduleId: id });
+
+function schedules() {
+  const current = bus();
+  return [
+    back("#/settings", "Settings"),
+    h("h1", {}, "Bus schedules"),
+    store.schedules().map((s) => h("section", { class: "card" },
+      h("strong", {}, s.name),
+      s.id === current.id
+        ? h("p", { class: "ready" }, "In use")
+        : h("button", { type: "button", onclick: () => { attempt(() => useSchedule(s.id)); render(true); } }, "Use this schedule"),
+      s.versions.map((v, i) => h("a", { class: "btn", href: `#/schedules/${s.id}/${i}` },
+        s.versions.length > 1 ? `Edit hours from ${longDate(v.from)}` : "Edit")),
+      h("a", { class: "btn", href: `#/schedules/${s.id}/new` }, "Add new hours for a later date"))),
+    h("a", { class: "btn main", href: "#/schedules/new" }, "Add a schedule for another place"),
+  ];
+}
+
+function rideFields(r) {
+  const box = h("fieldset", { class: "ride" },
+    h("legend", {}, "Rides"),
+    h("div", { class: "days", role: "group", "aria-label": "Days" }, DAY_NAMES.map((name, i) =>
+      h("label", {}, h("input", { type: "checkbox", value: i, checked: r.days.includes(i), "aria-label": name }), h("span", { "aria-hidden": "true" }, name.slice(0, 3))))),
+    h("div", { class: "pair" },
+      h("label", {}, "First appointment", h("input", { type: "time", name: "first", required: true, value: r.first })),
+      h("label", {}, "Last appointment", h("input", { type: "time", name: "last", required: true, value: r.last }))),
+    h("label", {}, "Areas", h("small", {}, "One on each line"), h("textarea", { name: "areas", rows: Math.max(3, r.areas.length + 1), required: true, value: r.areas.join("\n") })),
+    h("button", { type: "button", class: "stop", onclick: () => box.remove() }, "Remove these rides"));
+  return box;
+}
+
+/** Edits one version of a schedule. id "new" starts a schedule; index "new" adds hours that begin on a later date. */
+function schedulePage(id, index) {
+  const isNew = id === "new";
+  const s = isNew ? { name: "", notice: 24, wait: 60, versions: [] } : store.schedules().find((x) => x.id === id);
+  const adding = isNew || index === "new";
+  const version = isNew ? { from: toYmd(new Date()), rides: [] } : adding ? { from: "", rides: s?.versions.at(-1).rides } : s?.versions[index];
+  if (!version) return schedules();
+  const rides = h("div", {}, (version.rides.length ? version.rides : [{ days: [], first: "09:00", last: "15:00", areas: [] }]).map(rideFields));
+  const problem = h("p", { class: "error", role: "alert" });
+  const read = () => [...rides.children].map((f) => ({
+    days: [...f.querySelectorAll("[type=checkbox]:checked")].map((c) => Number(c.value)),
+    first: f.querySelector("[name=first]").value, last: f.querySelector("[name=last]").value,
+    areas: [...new Set(f.querySelector("[name=areas]").value.split("\n").map((a) => a.trim()).filter(Boolean))],
+  }));
+  const form = h("form", {
+    onsubmit: (e) => {
+      e.preventDefault();
+      if (!filledIn(form)) return;
+      const next = { from: form.from.value, rides: read() };
+      const others = s.versions.filter((v) => v !== version);
+      problem.textContent = !next.rides.length ? "Add at least one set of rides."
+        : next.rides.some((r) => !r.days.length) ? "Choose the days for each set of rides."
+          : next.rides.some((r) => r.first > r.last) ? "The first appointment must be before the last one."
+            : others.some((v) => v.from === next.from) ? "There are already hours that start on that date." : "";
+      if (problem.textContent) return;
+      const record = {
+        id: s.id || newId(), kind: "schedule", name: form.place.value.trim(), notice: Number(form.notice.value), wait: Number(form.wait.value),
+        versions: [...others, next].sort((a, b) => a.from.localeCompare(b.from)),
+      };
+      if (attempt(() => store.put(record))) go("#/schedules");
+    },
+  },
+    h("label", {}, "Name of the place", h("input", { name: "place", required: true, autocomplete: "off", value: s.name })),
+    h("label", {}, "These hours start on", h("input", { name: "from", type: "date", required: true, value: version.from })),
+    h("div", { class: "pair" },
+      h("label", {}, "Hours of notice", h("input", { name: "notice", type: "number", inputmode: "numeric", min: 0, max: 336, required: true, value: s.notice })),
+      h("label", {}, "Minutes to be ready before", h("input", { name: "wait", type: "number", inputmode: "numeric", min: 0, max: 240, required: true, value: s.wait }))),
+    rides,
+    h("button", { type: "button", onclick: () => rides.append(rideFields({ days: [], first: "09:00", last: "15:00", areas: [] })) }, "Add more rides"),
+    problem,
+    h("button", { class: "main" }, "Save schedule"));
+  const removeVersion = !adding && s.versions.length > 1;
+  const removeAll = !adding && !removeVersion && s.id !== DEFAULT_SCHEDULE.id && s.id !== bus().id;
+  return [
+    back("#/schedules", "Bus schedules"),
+    h("h1", {}, isNew ? "Add a schedule" : adding ? "New hours" : s.name),
+    form,
+    (removeVersion || removeAll) && h("button", {
+      class: "stop", type: "button", onclick: () => {
+        if (!confirm(removeVersion ? "Remove these hours?" : `Remove the ${s.name} schedule?`)) return;
+        if (attempt(() => { if (removeAll) store.remove(s.id); else store.put({ ...s, versions: s.versions.filter((v) => v !== version) }); return true; })) go("#/schedules");
+      },
+    }, removeVersion ? "Remove these hours" : "Remove this schedule"),
   ];
 }
 
@@ -493,15 +610,16 @@ function render(stay = false) {
   if (a !== "schedule") pick = {};
   if (a !== "settings") message = "";
   const page = a === "schedule" ? (b === "kind" ? chooseDoctor(c) : b === "doctor" ? chooseTime(c, d, e) : b === "offices" ? chooseOffice(c, d) : specialties())
-    : a === "visit" ? visitPage(b) : a === "doctors" ? doctors() : a === "doctor" ? doctorPage(b) : a === "settings" ? settings() : home();
+    : a === "visit" ? visitPage(b) : a === "doctors" ? doctors() : a === "doctor" ? doctorPage(b) : a === "settings" ? settings()
+      : a === "schedules" ? (b ? schedulePage(b, c) : schedules()) : home();
   view.replaceChildren(...page.flat(Infinity).filter(Boolean));
-  const tab = a === "doctors" || a === "doctor" ? "#/doctors" : a === "settings" ? "#/settings" : "#/";
+  const tab = a === "doctors" || a === "doctor" ? "#/doctors" : a === "settings" || a === "schedules" ? "#/settings" : "#/";
   document.querySelectorAll("#tabs a").forEach((el) => (el.getAttribute("href") === tab ? el.setAttribute("aria-current", "page") : el.removeAttribute("aria-current")));
   if (!stay) { window.scrollTo(0, 0); view.focus({ preventScroll: true }); }
 }
 
 /** Redraws without throwing away anything being typed. */
-const refresh = () => { if (route()[0] !== "doctor" && route()[1] !== "offices" && !view.contains(document.activeElement?.closest("input, select, textarea"))) render(true); };
+const refresh = () => { if (route()[0] !== "doctor" && !(route()[0] === "schedules" && route()[1]) && route()[1] !== "offices" && !view.contains(document.activeElement?.closest("input, select, textarea"))) render(true); };
 
 message = await cloud.finishSignIn();
 addEventListener("hashchange", () => render());

@@ -1,13 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 process.env.TZ = "America/New_York";
-const { timesOn, areaFromAddress, firstRideDay, holidayOn, readyBy, toTime, AREAS } = await import("../js/schedule.js");
+const { DEFAULT_SCHEDULE: BUS, areaFromAddress, areasOf, firstRideDay, holidayOn, readyBy, timesOn, toTime } = await import("../js/schedule.js");
 const { createStore, mergeRecords, exportText, parseExport } = await import("../js/store.js");
 const { createCalendarLog, eventFor, icsFor, removeLink, setLink } = await import("../js/calendar.js");
 const { findLink, joinFolder, needsSignIn, oneDriveFiles, shareId, startFolder, syncOnce } = await import("../js/cloud.js");
 
 const NOW = new Date(2026, 11, 23, 16, 0); // Wednesday
-const ends = (ymd, area) => { const t = timesOn(ymd, area, NOW); return t.length ? [t[0], t.at(-1)] : null; };
+const ends = (ymd, area) => { const t = timesOn(BUS, ymd, area, NOW); return t.length ? [t[0], t.at(-1)] : null; };
 
 test("each area gets exactly the printed days and hours", () => {
   // Mon Jan 4 ... Sun Jan 10, 2027
@@ -19,25 +19,25 @@ test("each area gets exactly the printed days and hours", () => {
     "Lake Mary": { 0: "14:30", 2: "14:30" }, "Winter Park": { 2: "14:30", 3: "14:30" }, "Maitland": { 2: "14:30", 3: "14:30" },
     "Orlando": { 2: "14:30", 3: "14:30" }, "Apopka": { 3: "14:30" },
   };
-  assert.deepEqual(Object.keys(want).sort(), AREAS);
+  assert.deepEqual(Object.keys(want).sort(), areasOf(BUS));
   for (const [area, days] of Object.entries(want)) week.forEach((d, i) => assert.deepEqual(ends(d, area), days[i] ? all(days[i]) : null, `${area} ${d}`));
 });
 
 test("24 hours' notice is enforced to the minute", () => {
   const now = new Date(2027, 0, 5, 10, 5);
-  assert.equal(timesOn("2027-01-06", "Longwood", now)[0], "10:15");
-  assert.equal(firstRideDay("Longwood", new Date(2027, 0, 5, 15, 1)), "2027-01-07");
-  assert.deepEqual(timesOn("2026-12-21", "Longwood", NOW), []);
+  assert.equal(timesOn(BUS, "2027-01-06", "Longwood", now)[0], "10:15");
+  assert.equal(firstRideDay(BUS, "Longwood", new Date(2027, 0, 5, 15, 1)), "2027-01-07");
+  assert.deepEqual(timesOn(BUS, "2026-12-21", "Longwood", NOW), []);
 });
 
 test("area comes from the city, not the street", () => {
-  assert.equal(areaFromAddress("100 Lake Mary Blvd, Sanford, FL"), "Sanford");
-  assert.equal(areaFromAddress("5 Red Bug Lake Rd"), "Tuskawilla / Red Bug");
-  assert.equal(areaFromAddress("1 Main St, Tampa"), "");
+  assert.equal(areaFromAddress(areasOf(BUS), "100 Lake Mary Blvd, Sanford, FL"), "Sanford");
+  assert.equal(areaFromAddress(areasOf(BUS), "5 Red Bug Lake Rd"), "Tuskawilla / Red Bug");
+  assert.equal(areaFromAddress(areasOf(BUS), "1 Main St, Tampa"), "");
 });
 
 test("ready time and holidays", () => {
-  assert.equal(toTime(readyBy("2027-01-04", "09:00")), "08:00");
+  assert.equal(toTime(readyBy(BUS, "2027-01-04", "09:00")), "08:00");
   assert.equal(holidayOn("2027-11-25"), "Thanksgiving");
   assert.equal(holidayOn("2027-05-31"), "Memorial Day");
   assert.equal(holidayOn("2027-01-04"), "");
@@ -45,7 +45,7 @@ test("ready time and holidays", () => {
 
 const visit = { id: "v1", date: "2027-03-15", time: "10:15", doctorName: "Dr. O'Neil & Sons", specialty: "Heart", address: "1 Main St\nLongwood, FL", phone: "407-555-0100" };
 test("shortcut link carries the event, with the right offset after the clocks change", () => {
-  const u = new URL(setLink("Doctor Visit Calendar", eventFor(visit)));
+  const u = new URL(setLink("Doctor Visit Calendar", eventFor(visit, BUS)));
   assert.equal(u.searchParams.get("name"), "Doctor Visit Calendar");
   const p = JSON.parse(u.searchParams.get("text"));
   assert.equal(p.start, "2027-03-15T10:15:00-04:00");
@@ -58,7 +58,7 @@ test("shortcut link carries the event, with the right offset after the clocks ch
   assert.deepEqual(JSON.parse(new URL(removeLink("X", visit.id)).searchParams.get("text")), { action: "remove", code: p.code });
 });
 test("calendar file is well formed", () => {
-  const ics = icsFor(visit, eventFor(visit));
+  const ics = icsFor(visit, eventFor(visit, BUS));
   assert.match(ics, /DTSTART:20270315T141500Z/);
   assert.match(ics, /LOCATION:1 Main St\\nLongwood\\, FL/);
   assert.ok(ics.split("\r\n").every((l) => Buffer.byteLength(l) <= 75));
@@ -156,4 +156,24 @@ test("each phone knows which of its own calendar events are out of date", () => 
   assert.deepEqual(log.leftovers(() => false, new Date(2027, 3, 1)), []);
   log.forget(visit.id);
   assert.deepEqual(log.leftovers(() => false, now), []);
+});
+test("new hours take over on their start date", () => {
+  const bus = { ...BUS, versions: [...BUS.versions, { from: "2027-02-01", rides: [{ days: [2, 5], first: "10:00", last: "12:00", areas: ["Longwood", "Heathrow"] }] }] };
+  const now = new Date(2027, 0, 1);
+  assert.equal(timesOn(bus, "2027-01-27", "Longwood", now).at(-1), "15:00"); // Wednesday, old hours
+  assert.deepEqual(timesOn(bus, "2027-02-03", "Longwood", now), []); // Wednesday, new hours
+  assert.deepEqual([timesOn(bus, "2027-02-05", "Longwood", now)[0], timesOn(bus, "2027-02-05", "Longwood", now).at(-1)], ["10:00", "12:00"]);
+  assert.ok(areasOf(bus).includes("Heathrow") && areasOf(bus).includes("Oviedo"));
+});
+test("the built-in schedule is used until edited, and another can be chosen", () => {
+  const s = createStore(memory());
+  assert.equal(s.schedule(), BUS);
+  s.put({ ...BUS, name: "Edited", wait: 30 });
+  assert.equal(s.schedules().length, 1);
+  assert.equal(toTime(readyBy(s.schedule(), "2027-01-04", "09:00")), "08:30");
+  s.put({ ...BUS, id: "other", name: "Other place" });
+  s.put({ ...s.settings(), id: "settings", kind: "settings", scheduleId: "other" });
+  assert.equal(s.schedule().name, "Other place");
+  s.remove("other");
+  assert.equal(s.schedule().name, "Edited");
 });

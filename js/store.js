@@ -1,10 +1,12 @@
 /**
  * Everything the app knows, kept on this device in localStorage.
  *
- * It is one flat map of records: doctors, visits and settings. Each carries the time it last changed, so
+ * It is one flat map of records: doctors, visits, bus schedules and settings. Each carries the time it last changed, so
  * copies from two devices merge record by record and the newest change wins. A deleted record stays as an
  * empty marker so that an older copy cannot bring it back.
  */
+import { DEFAULT_SCHEDULE } from "./schedule.js";
+
 const KEY = "dr.records";
 const DEVICE = "dr.device";
 
@@ -45,6 +47,16 @@ export function createStore(storage) {
     visits: () => list("visit").sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)),
     get: (id) => (records[id] && !records[id].deleted ? records[id] : undefined),
     settings: () => ({ frontDesk: "", visitMinutes: 60, ...records.settings }),
+    /** Every schedule, the built-in one included until an edited copy replaces it. */
+    schedules() {
+      const mine = list("schedule");
+      return (mine.some((s) => s.id === DEFAULT_SCHEDULE.id) ? mine : [DEFAULT_SCHEDULE, ...mine]).sort((a, b) => a.name.localeCompare(b.name));
+    },
+    /** The schedule in use. */
+    schedule() {
+      const all = this.schedules();
+      return all.find((s) => s.id === this.settings().scheduleId) || all.find((s) => s.id === DEFAULT_SCHEDULE.id);
+    },
     put(record) {
       const updatedAt = Math.max(Date.now(), (records[record.id]?.updatedAt || 0) + 1);
       const before = records;

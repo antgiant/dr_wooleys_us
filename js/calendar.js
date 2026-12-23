@@ -15,9 +15,9 @@ export function isoLocal(d) {
     `${off < 0 ? "-" : "+"}${two(Math.floor(a / 60))}:${two(a % 60)}`;
 }
 
-export function eventFor(visit, minutes = 60) {
+export function eventFor(visit, bus, minutes = 60) {
   const start = toDate(visit.date, visit.time);
-  const ready = readyBy(visit.date, visit.time);
+  const ready = readyBy(bus, visit.date, visit.time);
   return {
     code: visit.id,
     title: `${visit.doctorName} (${visit.specialty})`,

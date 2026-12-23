@@ -50,6 +50,7 @@ button.office[aria-pressed="true"] { border-color: var(--go); }
 .rides p { margin: 0; } .rides p + p { margin-top: .7rem; }
 .rides .day { display: block; font-size: 1.55rem; font-weight: 750; line-height: 1.2; }
 .rides .hours { display: block; margin-top: .3rem; font-size: 1.3rem; font-weight: 650; }
+.rides .from { margin-top: .7rem; font-weight: 700; } .rides .from:first-child { margin-top: 0; }
 .note { border-left: .3rem solid var(--bus); padding: .2rem 0 .2rem .8rem; }
 .error { color: var(--stop); font-weight: 600; }
 .address { white-space: pre-line; }
@@ -63,6 +64,15 @@ input, select, textarea {
 fieldset { border: 0; margin: 0 0 1rem; padding: .2rem 1rem 1rem; background: var(--card); border-radius: .9rem; }
 fieldset input, fieldset select, fieldset textarea { background: var(--bg); }
 legend { float: left; width: 100%; font-size: 1.15rem; font-weight: 700; padding-top: .8rem; } legend + * { clear: both; }
+
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; align-items: end; } .pair label { margin: 0 0 1rem; }
+.pair input { min-width: 0; padding-inline: .4rem; }
+.days { display: grid; grid-template-columns: repeat(4, 1fr); gap: .4rem; margin: .8rem 0 1rem; }
+.days label { margin: 0; position: relative; }
+.days input { position: absolute; inset: 0; opacity: 0; margin: 0; min-height: 0; height: 100%; cursor: pointer; }
+.days span { display: grid; place-items: center; min-height: 2.7rem; border: 2px solid var(--line); border-radius: .6rem; }
+.days input:checked + span { background: var(--go); border-color: var(--go); color: var(--go-ink); }
+.days input:focus-visible + span { outline: 3px solid var(--bus); outline-offset: 2px; }
 
 .month { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .3rem; }
 .month h2 { margin: 0; text-align: center; font-size: 1.05rem; white-space: nowrap; }
