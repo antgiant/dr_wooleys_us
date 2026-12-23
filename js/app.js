@@ -191,11 +191,7 @@ function chooseTime(docId, officeId, visitId) {
   }
   return [
     ...head,
-    h("div", { class: "card" },
-      h("p", {}, `The bus goes to ${o.area} for appointments on:`),
-      rideLines(o.area).map((l) => h("p", {}, h("b", {}, l))),
-      h("p", {}, "Call the office and ask for a day and time shown below. Then tap it here."),
-      callButton(o.phone, `Call ${o.phone}`)),
+    callButton(o.phone, [h("span", {}, "Call Office"), h("span", { class: "number" }, o.phone)], "main call"),
     monthView(o.area),
     pick.day && timesView(o.area),
   ];
@@ -222,8 +218,7 @@ function monthView(area) {
       h("button", { type: "button", "aria-label": "Month before", disabled: pick.month <= thisMonth, onclick: shift(-1) }, "‹"),
       h("h2", {}, new Date(y, m - 1, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" })),
       h("button", { type: "button", "aria-label": "Month after", disabled: pick.month >= lastMonth, onclick: shift(1) }, "›")),
-    h("div", { class: "cal" }, ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map((n) => h("span", { class: "dow", "aria-hidden": "true" }, n)), cells),
-    h("p", { class: "soft" }, "Days with a box are days the bus can take you."));
+    h("div", { class: "cal" }, ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map((n) => h("span", { class: "dow", "aria-hidden": "true" }, n)), cells));
 }
 
 function timesView(area) {

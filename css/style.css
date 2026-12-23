@@ -29,6 +29,7 @@ p { margin: .5rem 0; }
   color: var(--go); background: var(--card); border: 2px solid var(--go); border-radius: .8rem; touch-action: manipulation;
 }
 .btn.main, button.main { background: var(--go); color: var(--go-ink); }
+.btn.call { flex-direction: column; line-height: 1.25; } .btn .number { font-weight: 400; }
 .btn.stop, button.stop { color: var(--stop); border-color: var(--stop); }
 button:disabled { opacity: .55; }
 :focus-visible { outline: 3px solid var(--bus); outline-offset: 2px; box-shadow: 0 0 0 2px var(--ink); }
