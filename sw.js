@@ -1,5 +1,5 @@
 // Keeps the app working without internet. Only this site's own files are cached, never anyone's data.
-const CACHE = "doctor-visits-5";
+const CACHE = "doctor-visits-6";
 const FILES = [
   "./", "css/style.css", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png", "icons/apple-touch-icon.png",
   "js/app.js", "js/config.js", "js/schedule.js", "js/store.js", "js/calendar.js", "js/cloud.js",

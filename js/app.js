@@ -179,6 +179,7 @@ function chooseTime(docId, officeId, visitId) {
   const head = [
     v ? back(`#/visit/${v.id}`) : back("#/schedule"),
     h("h1", {}, d.name),
+    h("p", { class: "soft under" }, d.specialty),
     v && h("p", { class: "note" }, `Pick a new time. Your visit stays ${longDate(v.date)} at ${niceTime(v.time)} until you save the new one.`),
     h("div", { class: "card" }, h("p", {}, h("b", {}, o === d.offices[0] ? "Usual office" : "Different office"), h("br"), h("span", { class: "address" }, o.address)),
       h("a", { class: "btn", href: officesHref(d, v?.id) }, "Change office")),
@@ -274,9 +275,9 @@ function visitPage(id) {
   return [
     back("#/", "Visits"),
     h("h1", {}, v.doctorName),
+    h("p", { class: "soft under" }, v.specialty),
     h("div", { class: "card" },
       h("p", { class: "when" }, longDate(v.date), h("br"), niceTime(v.time)),
-      h("p", {}, v.specialty),
       h("p", { class: "address" }, v.address),
       !past && h("p", { class: "ready" }, `Be downstairs by ${niceTime(toTime(readyBy(v.date, v.time)))}`),
       callButton(v.phone, "Call the doctor's office")),
