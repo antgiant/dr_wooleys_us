@@ -57,14 +57,14 @@ function download(name, type, text) {
   setTimeout(() => URL.revokeObjectURL(url), 60e3);
 }
 
-/** "Mondays, Wednesdays and Thursdays, 9:00 AM to 3:00 PM", one line for each different set of hours. */
-function rideLines(area) {
+/** The days the bus goes to an area, grouped by hours: [{ days: ["Monday", ...], hours: "9:00 AM to 3:00 PM" }]. */
+function rideGroups(area) {
   const groups = new Map();
   for (const r of ridesFor(area)) {
     const hours = `${niceTime(r.first)} to ${niceTime(r.last)}`;
-    groups.set(hours, [...(groups.get(hours) || []), `${DAY_NAMES[r.day]}s`]);
+    groups.set(hours, [...(groups.get(hours) || []), DAY_NAMES[r.day]]);
   }
-  return [...groups].map(([hours, days]) => `${and(days)}, ${hours}`);
+  return [...groups].map(([hours, days]) => ({ days, hours }));
 }
 
 // ---- Visits (home) ----
@@ -192,6 +192,8 @@ function chooseTime(docId, officeId, visitId) {
   return [
     ...head,
     callButton(o.phone, [h("span", {}, "Call Office"), h("span", { class: "number" }, o.phone)], "main call"),
+    h("section", { class: "rides", "aria-label": "Bus days and times" },
+      rideGroups(o.area).map((g) => h("p", {}, g.days.map((d) => h("span", { class: "day" }, d)), h("span", { class: "hours" }, g.hours)))),
     monthView(o.area),
     pick.day && timesView(o.area),
   ];
@@ -462,7 +464,7 @@ function settings() {
     h("h2", {}, "Bus schedule"),
     h("section", { class: "card" },
       h("p", { class: "soft" }, `From the schedule effective ${toDate(EFFECTIVE).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}.`),
-      AREAS.map((a) => h("p", {}, h("b", {}, a), rideLines(a).map((l) => [h("br"), l])))),
+      AREAS.map((a) => h("p", {}, h("b", {}, a), rideGroups(a).map((g) => [h("br"), `${and(g.days.map((d) => `${d}s`))}, ${g.hours}`])))),
   ];
 }
 
