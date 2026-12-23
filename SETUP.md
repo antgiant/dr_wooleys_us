@@ -8,16 +8,16 @@
 
 ## The calendar shortcut
 
-The app runs a shortcut named exactly **Add Doctor Visit**. iPhones only accept shortcut files signed on a Mac:
+The app runs a shortcut named exactly **Doctor Visit Calendar**. iPhones only accept shortcut files signed on a Mac:
 
 ```bash
-python3 tools/build_shortcut.py "/tmp/Add Doctor Visit.shortcut"
-shortcuts sign --mode anyone --input "/tmp/Add Doctor Visit.shortcut" --output "shortcut/Add Doctor Visit.shortcut"
+python3 tools/build_shortcut.py "/tmp/Doctor Visit Calendar.shortcut"
+shortcuts sign --mode anyone --input "/tmp/Doctor Visit Calendar.shortcut" --output "shortcut/Doctor Visit Calendar.shortcut"
 ```
 
-Then set `shortcutUrl` in `js/config.js` to `shortcut/Add%20Doctor%20Visit.shortcut`. On the iPhone, open the app's **Settings** and tap **Get the calendar shortcut**.
+Then set `shortcutUrl` in `js/config.js` to `shortcut/Doctor%20Visit%20Calendar.shortcut`. On the iPhone, open the app's **Settings** and tap **Get the calendar shortcut**.
 
-The app hands the shortcut JSON text with `title`, `start`, `end`, `alert`, `location` and `notes`.
+The app hands the shortcut JSON text; `tools/build_shortcut.py` describes it. The shortcut removes the event that has the visit's code in its notes, then adds the new one unless the visit was cancelled. If the shortcut's behaviour changes, give it a new name in `js/config.js` as well, so that a phone still holding the old one does not run it by mistake.
 
 ## Sharing and backup
 

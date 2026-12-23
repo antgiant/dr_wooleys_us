@@ -19,20 +19,44 @@ export function eventFor(visit, minutes = 60) {
   const start = toDate(visit.date, visit.time);
   const ready = readyBy(visit.date, visit.time);
   return {
+    code: visit.id,
     title: `${visit.doctorName} (${visit.specialty})`,
     start,
     end: new Date(start.getTime() + minutes * 60e3),
     alert: new Date(ready.getTime() - 60 * 60e3),
     location: visit.address,
-    notes: [`Be downstairs for the bus by ${niceTime(toTime(ready))}.`, visit.phone && `Office phone: ${visit.phone}`].filter(Boolean).join("\n"),
+    notes: [`Be downstairs for the bus by ${niceTime(toTime(ready))}.`, visit.phone && `Office phone: ${visit.phone}`, `Visit code: ${visit.id}`].filter(Boolean).join("\n"),
   };
 }
 
-export function shortcutLink(name, ev) {
-  const text = JSON.stringify({
-    title: ev.title, start: isoLocal(ev.start), end: isoLocal(ev.end), alert: isoLocal(ev.alert), location: ev.location, notes: ev.notes,
-  });
-  return `shortcuts://run-shortcut?name=${encodeURIComponent(name)}&input=text&text=${encodeURIComponent(text)}`;
+const runShortcut = (name, data) =>
+  `shortcuts://run-shortcut?name=${encodeURIComponent(name)}&input=text&text=${encodeURIComponent(JSON.stringify(data))}`;
+
+/** Adds the event. If one with this visit's code is already there, the shortcut removes it first. */
+export const setLink = (name, ev) => runShortcut(name, {
+  action: "set", code: ev.code, title: ev.title, start: isoLocal(ev.start), end: isoLocal(ev.end), alert: isoLocal(ev.alert),
+  location: ev.location, notes: ev.notes,
+});
+export const removeLink = (name, code) => runShortcut(name, { action: "remove", code });
+
+const LOG = "dr.calendar";
+/**
+ * What this phone has sent to its own calendar. It is not shared: each person's calendar is their own, so each phone
+ * has to know which of its events are out of date or belong to a cancelled visit.
+ */
+export function createCalendarLog(storage) {
+  const read = () => { try { return JSON.parse(storage.getItem(LOG)) || {}; } catch { return {}; } };
+  const write = (all) => storage.setItem(LOG, JSON.stringify(all));
+  const stamp = (v) => [v.date, v.time, v.address].join("|");
+  return {
+    sent: (v) => write({ ...read(), [v.id]: { stamp: stamp(v), title: v.doctorName, date: v.date, time: v.time } }),
+    forget(id) { const all = read(); delete all[id]; write(all); },
+    /** "none", "current", or "old" when the visit changed after it was sent. */
+    state(v) { const e = read()[v.id]; return !e ? "none" : e.stamp === stamp(v) ? "current" : "old"; },
+    /** Upcoming events on this phone whose visit was cancelled, here or on the other phone. */
+    leftovers: (exists, now = new Date()) => Object.entries(read())
+      .filter(([id, e]) => !exists(id) && toDate(e.date, e.time) > now).map(([id, e]) => ({ id, ...e })),
+  };
 }
 
 const utc = (d) => d.toISOString().replace(/[-:]|\.\d{3}/g, "");

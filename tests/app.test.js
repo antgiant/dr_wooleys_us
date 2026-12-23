@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 process.env.TZ = "America/New_York";
 const { timesOn, areaFromAddress, firstRideDay, holidayOn, readyBy, toTime, AREAS } = await import("../js/schedule.js");
 const { createStore, mergeRecords, exportText, parseExport } = await import("../js/store.js");
-const { eventFor, shortcutLink, icsFor } = await import("../js/calendar.js");
+const { createCalendarLog, eventFor, icsFor, removeLink, setLink } = await import("../js/calendar.js");
 const { findLink, joinFolder, needsSignIn, oneDriveFiles, shareId, startFolder, syncOnce } = await import("../js/cloud.js");
 
 const NOW = new Date(2026, 11, 23, 16, 0); // Wednesday
@@ -45,14 +45,17 @@ test("ready time and holidays", () => {
 
 const visit = { id: "v1", date: "2027-03-15", time: "10:15", doctorName: "Dr. O'Neil & Sons", specialty: "Heart", address: "1 Main St\nLongwood, FL", phone: "407-555-0100" };
 test("shortcut link carries the event, with the right offset after the clocks change", () => {
-  const u = new URL(shortcutLink("Add Doctor Visit", eventFor(visit)));
-  assert.equal(u.searchParams.get("name"), "Add Doctor Visit");
+  const u = new URL(setLink("Doctor Visit Calendar", eventFor(visit)));
+  assert.equal(u.searchParams.get("name"), "Doctor Visit Calendar");
   const p = JSON.parse(u.searchParams.get("text"));
   assert.equal(p.start, "2027-03-15T10:15:00-04:00");
   assert.equal(p.end, "2027-03-15T11:15:00-04:00");
   assert.equal(p.alert, "2027-03-15T08:15:00-04:00");
   assert.equal(p.title, "Dr. O'Neil & Sons (Heart)");
   assert.match(p.notes, /9:15 AM/);
+  assert.equal(p.action, "set");
+  assert.ok(p.notes.includes(p.code), "the shortcut finds the event by the code in its notes");
+  assert.deepEqual(JSON.parse(new URL(removeLink("X", visit.id)).searchParams.get("text")), { action: "remove", code: p.code });
 });
 test("calendar file is well formed", () => {
   const ics = icsFor(visit, eventFor(visit));
@@ -140,4 +143,17 @@ test("joining needs a folder link this account can open", async () => {
   assert.equal(findLink("Patty shared a folder: https://1drv.ms/f/c/abc?e=1 with you"), "https://1drv.ms/f/c/abc?e=1");
   assert.equal(findLink("https://example.com/1drv.ms/"), "");
   assert.match(shareId("https://1drv.ms/f/a?>~~"), /^u![\w-]+$/);
+});
+test("each phone knows which of its own calendar events are out of date", () => {
+  const log = createCalendarLog(memory());
+  const now = new Date(2027, 2, 1);
+  assert.equal(log.state(visit), "none");
+  log.sent(visit);
+  assert.equal(log.state(visit), "current");
+  assert.equal(log.state({ ...visit, time: "11:00" }), "old");
+  assert.deepEqual(log.leftovers(() => true, now), []);
+  assert.equal(log.leftovers(() => false, now)[0].id, visit.id);
+  assert.deepEqual(log.leftovers(() => false, new Date(2027, 3, 1)), []);
+  log.forget(visit.id);
+  assert.deepEqual(log.leftovers(() => false, now), []);
 });

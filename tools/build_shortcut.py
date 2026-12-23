@@ -1,9 +1,17 @@
 #!/usr/bin/env python3
-"""Writes the unsigned "Add Doctor Visit" shortcut. iPhones only accept it after it is signed on a Mac (see SETUP.md)."""
+"""Writes the unsigned "Doctor Visit Calendar" shortcut. iPhones only accept it after it is signed on a Mac (see SETUP.md).
+
+The app passes JSON: action ("set" or "remove"), code, and for "set" also title, start, end, alert, location and notes.
+Every event the shortcut adds has the visit's code in its notes. Both actions first remove the event with that code, so
+"set" also replaces an event when a visit changes. Each event found is checked for the code a second time before it is
+removed, so that a search that matched too much could not take anything else with it. The iPhone also asks first.
+"""
 import plistlib, sys
 
 TOKEN = "\ufffc"  # stands for a variable inside text
-DICT, START, END, ALERT = (f"D0C70500-0000-4000-8000-00000000000{n}" for n in range(1, 5))
+DICT, START, END, ALERT, CODE, ACTION, FOUND, IF_CODE, EACH, IF_MATCH, IF_SET = (
+    f"D0C70500-0000-4000-8000-0000000000{n:02d}" for n in range(1, 12)
+)
 
 
 def output(uuid, name, key=None):
@@ -32,8 +40,53 @@ def field(key):
     return output(DICT, "Dictionary", key)
 
 
+def begin_if(group, ref, condition, value=None):
+    params = {"GroupingIdentifier": group, "WFControlFlowMode": 0, "WFCondition": condition,
+              "WFInput": {"Type": "Variable", "Variable": attachment(ref)}}
+    if value is not None:
+        params["WFConditionalActionString"] = value
+    return action("conditional", **params)
+
+
+def end_if(group):
+    return action("conditional", GroupingIdentifier=group, WFControlFlowMode=2)
+
+
+IS, CONTAINS, HAS_VALUE = 4, 99, 100
+EVENT = {"Type": "Variable", "VariableName": "Repeat Item"}
+EVENT_NOTES = {**EVENT, "Aggrandizements": [{"Type": "WFPropertyVariableAggrandizement", "PropertyName": "Notes"}]}
+code = output(CODE, "Code")
+
+find_event = action(
+    "filter.calendarevents",
+    UUID=FOUND,
+    WFContentItemFilter={
+        "Value": {
+            "WFActionParameterFilterPrefix": 1,
+            "WFActionParameterFilterTemplates": [
+                {"Property": "Notes", "Operator": CONTAINS, "Removable": True, "Values": {"String": text(code), "Unit": 4}}
+            ],
+            "WFContentPredicateBoundedDate": False,
+        },
+        "WFSerializationType": "WFContentPredicateTableTemplate",
+    },
+    WFContentItemLimitEnabled=True,
+    WFContentItemLimitNumber=5,
+)
+
 actions = [
     action("detect.dictionary", UUID=DICT, WFInput=attachment({"Type": "ExtensionInput"})),
+    action("getvalueforkey", UUID=CODE, CustomOutputName="Code", WFDictionaryKey="code", WFInput=attachment(output(DICT, "Dictionary"))),
+    action("getvalueforkey", UUID=ACTION, CustomOutputName="Action", WFDictionaryKey="action", WFInput=attachment(output(DICT, "Dictionary"))),
+    begin_if(IF_CODE, code, HAS_VALUE),
+    find_event,
+    action("repeat.each", GroupingIdentifier=EACH, WFControlFlowMode=0, WFInput=attachment(output(FOUND, "Calendar Events"))),
+    begin_if(IF_MATCH, EVENT_NOTES, CONTAINS, text(code)),
+    action("removeevents", WFInputEvents=attachment(EVENT), WFCalendarIncludeFutureEvents=False),
+    end_if(IF_MATCH),
+    action("repeat.each", GroupingIdentifier=EACH, WFControlFlowMode=2),
+    end_if(IF_CODE),
+    begin_if(IF_SET, output(ACTION, "Action"), IS, "set"),
     action("detect.date", UUID=START, CustomOutputName="Start", WFInput=attachment(field("start"))),
     action("detect.date", UUID=END, CustomOutputName="End", WFInput=attachment(field("end"))),
     action("detect.date", UUID=ALERT, CustomOutputName="Alert", WFInput=attachment(field("alert"))),
@@ -49,6 +102,7 @@ actions = [
         WFAlertCustomTime=text(output(ALERT, "Alert")),
     ),
     action("notification", WFNotificationActionTitle="Added to your calendar", WFNotificationActionBody=text(field("title"))),
+    end_if(IF_SET),
 ]
 
 workflow = {

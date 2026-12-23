@@ -3,11 +3,12 @@ import {
   AREAS, DAY_NAMES, EFFECTIVE, areaFromAddress, firstRideDay, holidayOn, readyBy, ridesFor, timesOn, toDate, toTime, toYmd,
 } from "./schedule.js";
 import { createStore, exportText, newId, parseExport } from "./store.js";
-import { eventFor, icsFor, niceTime, shortcutLink } from "./calendar.js";
+import { createCalendarLog, eventFor, icsFor, niceTime, removeLink, setLink } from "./calendar.js";
 import { createCloud } from "./cloud.js";
 
 const store = createStore(localStorage);
 const cloud = createCloud(store, () => { if (["", "settings"].includes(route()[0])) refresh(); });
+const calendar = createCalendarLog(localStorage);
 const view = document.getElementById("view");
 
 // ---- small helpers ----
@@ -74,7 +75,20 @@ function visitCard(v) {
     h("p", { class: "when" }, longDate(v.date), h("br"), niceTime(v.time)),
     h("p", {}, v.doctorName, h("br"), h("span", { class: "soft" }, v.specialty)),
     !isPast(v) && h("p", { class: "ready" }, `Be downstairs by ${niceTime(toTime(readyBy(v.date, v.time)))}`),
-    !isPast(v) && !(v.calendarAt && v.deskTold) && h("p", { class: "note" }, "This visit still has a step to finish."));
+    !isPast(v) && (!(v.calendarAt && v.deskTold) || calendar.state(v) === "old") && h("p", { class: "note" }, "This visit still has a step to finish."));
+}
+
+let removing = ""; // the cancelled visit whose calendar event was just sent for removal
+function leftoverCard(e) {
+  const tapped = removing === e.id;
+  return h("section", { class: "card" },
+    h("p", { class: "when" }, "Cancelled visit"),
+    h("p", {}, e.title, h("br"), `${longDate(e.date)}, ${niceTime(e.time)}`),
+    h("a", {
+      class: `btn ${tapped ? "" : "main"}`, href: removeLink(CONFIG.shortcutName, e.id),
+      onclick: () => setTimeout(() => { removing = e.id; render(true); }, 800),
+    }, tapped ? "Try again" : "Remove from Apple Calendar"),
+    h("button", { class: tapped ? "main" : "", type: "button", onclick: () => { attempt(() => calendar.forget(e.id)); removing = ""; render(true); } }, "It's off my calendar"));
 }
 
 function home() {
@@ -85,6 +99,7 @@ function home() {
   return [
     h("h1", {}, "Doctor visits"),
     cloud.folder() && cloud.status() === "signin" && h("a", { class: "card note", href: "#/settings" }, "Sharing is paused. Tap here to sign in again."),
+    calendar.leftovers((id) => !!store.get(id)).map(leftoverCard),
     hasDoctors
       ? h("a", { class: "btn main", href: "#/schedule" }, "Schedule a visit")
       : h("div", { class: "card" }, h("p", {}, "Start by adding a doctor. Then this app can show the days the bus goes to that office."),
@@ -138,7 +153,7 @@ function chooseOffice(docId, visitId) {
   const choose = (o) => {
     if (!v) return go(officeHref(d, o));
     if (!busCanMake(o.area, v)) return go(officeHref(d, o, v.id));
-    if (o.id !== current && !attempt(() => store.put({ ...v, address: o.address, phone: o.phone, calendarAt: 0, deskTold: false, moved: !!(v.calendarAt || v.moved) }))) return undefined;
+    if (o.id !== current && !attempt(() => store.put({ ...v, address: o.address, phone: o.phone, calendarAt: 0, deskTold: false, moved: !!(v.deskTold || v.moved) }))) return undefined;
     return location.replace(`#/visit/${v.id}`);
   };
   const fields = officeFields({}, 0, "New office");
@@ -249,7 +264,7 @@ function confirmVisit(d, o, old) {
     h("button", {
       class: "main", type: "button", onclick: () => attempt(() => {
         const v = store.put({
-          id: old?.id || newId(), moved: !!(old?.calendarAt || old?.moved), kind: "visit", doctorId: d.id, doctorName: d.name, specialty: d.specialty, address: o.address, phone: o.phone,
+          id: old?.id || newId(), moved: !!(old?.deskTold || old?.moved), kind: "visit", doctorId: d.id, doctorName: d.name, specialty: d.specialty, address: o.address, phone: o.phone,
           date: pick.day, time: pick.time,
         });
         pick = {};
@@ -269,6 +284,8 @@ function visitPage(id) {
   const ev = eventFor(v, s.visitMinutes);
   const mark = (change) => attempt(() => store.put({ ...store.get(id), ...change }));
   const past = isPast(v);
+  const inCalendar = calendar.state(v);
+  const sent = () => { attempt(() => calendar.sent(v)); mark({ calendarAt: Date.now() }); };
   const d = store.get(v.doctorId);
   const office = d?.offices.find((o) => o.address === v.address);
   const changeTime = office && { d, o: office };
@@ -281,19 +298,19 @@ function visitPage(id) {
       h("p", { class: "address" }, v.address),
       !past && h("p", { class: "ready" }, `Be downstairs by ${niceTime(toTime(readyBy(v.date, v.time)))}`),
       callButton(v.phone, "Call the doctor's office")),
-    !past && h("section", { class: `card step ${v.calendarAt ? "done" : ""}` },
-      h("span", { class: "num" }, v.calendarAt ? "✓" : "1"),
+    !past && h("section", { class: `card step ${inCalendar === "current" ? "done" : ""}` },
+      h("span", { class: "num" }, inCalendar === "current" ? "✓" : "1"),
       h("div", {},
-        h("h2", {}, v.calendarAt ? "Sent to your calendar" : "Put it on your calendar"),
-        v.moved && h("p", { class: "note" }, "This visit changed. Delete the old one from your calendar, then add it again."),
+        h("h2", {}, { none: "Put it on your calendar", current: "Sent to your calendar", old: "Update your calendar" }[inCalendar]),
+        inCalendar === "old" && h("p", {}, "This visit changed. If the phone asks to remove the old one, tap Remove."),
         h("a", {
-          class: `btn ${v.calendarAt ? "" : "main"}`, href: shortcutLink(CONFIG.shortcutName, ev),
-          onclick: () => setTimeout(() => { mark({ calendarAt: Date.now() }); render(true); }, 800),
-        }, v.calendarAt ? "Send it again" : "Add to Apple Calendar"),
+          class: `btn ${inCalendar === "current" ? "" : "main"}`, href: setLink(CONFIG.shortcutName, ev),
+          onclick: () => setTimeout(() => { sent(); render(true); }, 800),
+        }, { none: "Add to Apple Calendar", current: "Send it again", old: "Update Apple Calendar" }[inCalendar]),
         h("details", {}, h("summary", { class: "back" }, "It didn't work"),
           h("p", {}, "The calendar button needs a shortcut that is added once on this phone. ", h("a", { href: "#/settings" }, "Set it up in Settings"), "."),
           h("p", {}, "Or add this visit from a calendar file:"),
-          h("button", { type: "button", onclick: () => { download("doctor-visit.ics", "text/calendar", icsFor(v, ev)); mark({ calendarAt: Date.now() }); } }, "Open a calendar file")))),
+          h("button", { type: "button", onclick: () => { download("doctor-visit.ics", "text/calendar", icsFor(v, ev)); sent(); } }, "Open a calendar file")))),
     !past && h("section", { class: `card step ${v.deskTold ? "done" : ""}` },
       h("span", { class: "num" }, v.deskTold ? "✓" : "2"),
       h("div", {},
@@ -306,8 +323,8 @@ function visitPage(id) {
     !past && changeTime && h("a", { class: "btn", href: officeHref(changeTime.d, changeTime.o, v.id) }, "Change day or time"),
     h("button", {
       class: "stop", type: "button", onclick: () => {
-        const text = past ? "Remove this visit from the list?" : "Cancel this visit? Also call the doctor's office and the front desk, and delete it from your calendar.";
-        if (confirm(text) && attempt(() => { store.remove(id); return true; })) location.replace("#/");
+        const text = past ? "Remove this visit from the list?" : "Cancel this visit? Also call the doctor's office and the front desk.";
+        if (confirm(text) && attempt(() => { store.remove(id); if (past) calendar.forget(id); return true; })) location.replace("#/");
       },
     }, past ? "Remove from list" : "Cancel this visit"),
   ];
