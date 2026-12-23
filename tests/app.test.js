@@ -1,0 +1,122 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+process.env.TZ = "America/New_York";
+const { timesOn, areaFromAddress, firstRideDay, holidayOn, readyBy, toTime, AREAS } = await import("../js/schedule.js");
+const { createStore, mergeRecords, exportText, parseExport } = await import("../js/store.js");
+const { eventFor, shortcutLink, icsFor } = await import("../js/calendar.js");
+const { syncOnce, oneDriveFiles, googleFiles } = await import("../js/cloud.js");
+
+const NOW = new Date(2026, 11, 23, 16, 0); // Wednesday
+const ends = (ymd, area) => { const t = timesOn(ymd, area, NOW); return t.length ? [t[0], t.at(-1)] : null; };
+
+test("each area gets exactly the printed days and hours", () => {
+  // Mon Jan 4 ... Sun Jan 10, 2027
+  const week = ["2027-01-04", "2027-01-05", "2027-01-06", "2027-01-07", "2027-01-08", "2027-01-09", "2027-01-10"];
+  const all = (last) => ["09:00", last];
+  const want = {
+    "Longwood": { 0: "15:00", 2: "15:00", 3: "15:00" }, "Altamonte Springs": { 0: "15:00", 2: "15:00", 3: "15:00" },
+    "Sanford": { 0: "14:30" }, "Winter Springs": { 0: "14:30" }, "Tuskawilla / Red Bug": { 0: "14:30" }, "Oviedo": { 0: "14:00" },
+    "Lake Mary": { 0: "14:30", 2: "14:30" }, "Winter Park": { 2: "14:30", 3: "14:30" }, "Maitland": { 2: "14:30", 3: "14:30" },
+    "Orlando": { 2: "14:30", 3: "14:30" }, "Apopka": { 3: "14:30" },
+  };
+  assert.deepEqual(Object.keys(want).sort(), AREAS);
+  for (const [area, days] of Object.entries(want)) week.forEach((d, i) => assert.deepEqual(ends(d, area), days[i] ? all(days[i]) : null, `${area} ${d}`));
+});
+
+test("24 hours' notice is enforced to the minute", () => {
+  const now = new Date(2027, 0, 5, 10, 5);
+  assert.equal(timesOn("2027-01-06", "Longwood", now)[0], "10:15");
+  assert.equal(firstRideDay("Longwood", new Date(2027, 0, 5, 15, 1)), "2027-01-07");
+  assert.deepEqual(timesOn("2026-12-21", "Longwood", NOW), []);
+});
+
+test("area comes from the city, not the street", () => {
+  assert.equal(areaFromAddress("100 Lake Mary Blvd, Sanford, FL"), "Sanford");
+  assert.equal(areaFromAddress("5 Red Bug Lake Rd"), "Tuskawilla / Red Bug");
+  assert.equal(areaFromAddress("1 Main St, Tampa"), "");
+});
+
+test("ready time and holidays", () => {
+  assert.equal(toTime(readyBy("2027-01-04", "09:00")), "08:00");
+  assert.equal(holidayOn("2027-11-25"), "Thanksgiving");
+  assert.equal(holidayOn("2027-05-31"), "Memorial Day");
+  assert.equal(holidayOn("2027-01-04"), "");
+});
+
+const visit = { id: "v1", date: "2027-03-15", time: "10:15", doctorName: "Dr. O'Neil & Sons", specialty: "Heart", address: "1 Main St\nLongwood, FL", phone: "407-555-0100" };
+test("shortcut link carries the event, with the right offset after the clocks change", () => {
+  const u = new URL(shortcutLink("Add Doctor Visit", eventFor(visit)));
+  assert.equal(u.searchParams.get("name"), "Add Doctor Visit");
+  const p = JSON.parse(u.searchParams.get("text"));
+  assert.equal(p.start, "2027-03-15T10:15:00-04:00");
+  assert.equal(p.end, "2027-03-15T11:15:00-04:00");
+  assert.equal(p.alert, "2027-03-15T08:15:00-04:00");
+  assert.equal(p.title, "Dr. O'Neil & Sons (Heart)");
+  assert.match(p.notes, /9:15 AM/);
+});
+test("calendar file is well formed", () => {
+  const ics = icsFor(visit, eventFor(visit));
+  assert.match(ics, /DTSTART:20270315T141500Z/);
+  assert.match(ics, /LOCATION:1 Main St\\nLongwood\\, FL/);
+  assert.ok(ics.split("\r\n").every((l) => Buffer.byteLength(l) <= 75));
+});
+
+const memory = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) }; };
+test("newest change wins and deletions stick", () => {
+  const a = { x: { id: "x", kind: "doctor", updatedAt: 1, name: "old" } };
+  const b = { x: { id: "x", kind: "doctor", updatedAt: 2, deleted: true } };
+  assert.deepEqual(mergeRecords(a, b), mergeRecords(b, a));
+  assert.equal(mergeRecords(a, b).x.deleted, true);
+});
+test("a failed save leaves the old data in place", () => {
+  const m = memory(); const s = createStore(m);
+  s.put({ id: "a", kind: "visit", date: "1", time: "1" });
+  m.setItem = () => { throw new Error("full"); };
+  assert.throws(() => s.put({ id: "b", kind: "visit", date: "1", time: "1" }));
+  assert.equal(s.visits().length, 1);
+});
+test("export round trip, and other files are refused", () => {
+  const s = createStore(memory()); s.put({ id: "a", kind: "doctor", specialty: "Eyes", name: "A", offices: [] });
+  const t = createStore(memory()); t.merge(parseExport(exportText(s)));
+  assert.equal(t.doctors()[0].name, "A");
+  assert.throws(() => parseExport("{}"), /not a Doctor Visits/);
+});
+
+const reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => body, text: async () => body });
+function fakeOneDrive() {
+  const files = {};
+  return async (url, init) => {
+    if (/\/children/.test(url)) return reply({ value: Object.keys(files).map((name) => ({ name })) });
+    const name = url.match(/approot:\/(.+):\/content/)[1];
+    if (init.method === "PUT") { files[name] = init.body; return reply({}); }
+    return reply(files[name]);
+  };
+}
+function fakeGoogle() {
+  const files = []; // { id, name, mimeType, body }
+  return async (url, init) => {
+    const u = new URL(url);
+    if (init.method === "POST") { const f = { id: `f${files.length}`, ...JSON.parse(init.body) }; files.push(f); return reply({ id: f.id }); }
+    const id = u.pathname.split("/files/")[1];
+    if (init.method === "PATCH") { files.find((f) => f.id === id).body = init.body; return reply({}); }
+    if (id) return reply(files.find((f) => f.id === id).body);
+    const type = u.searchParams.get("q").match(/mimeType='([^']+)'/)[1];
+    return reply({ files: files.filter((f) => f.mimeType === type) });
+  };
+}
+for (const [name, make, fake] of [["OneDrive", oneDriveFiles, fakeOneDrive], ["Google Drive", googleFiles, fakeGoogle]]) {
+  test(`${name}: two devices end up with the same records`, async () => {
+    const files = make(fake(), async () => "token");
+    const a = createStore(memory()), b = createStore(memory());
+    a.put({ id: "a", kind: "doctor", specialty: "Eyes", name: "A", offices: [] });
+    b.put({ id: "b", kind: "doctor", specialty: "Skin", name: "B", offices: [] });
+    await syncOnce(a, files); await syncOnce(b, files); await syncOnce(a, files);
+    assert.equal(a.doctors().length, 2);
+    b.remove("a"); await syncOnce(b, files); await syncOnce(a, files);
+    assert.deepEqual(a.all(), b.all());
+    assert.equal(a.doctors().length, 1);
+  });
+}
+test("an expired sign-in is reported as one", async () => {
+  await assert.rejects(syncOnce(createStore(memory()), oneDriveFiles(async () => reply({}, 401), async () => "t")), (e) => e.auth === true);
+});

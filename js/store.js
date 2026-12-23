@@ -1,0 +1,88 @@
+/**
+ * Everything the app knows, kept on this device in localStorage.
+ *
+ * It is one flat map of records: doctors, visits and settings. Each carries the time it last changed, so
+ * copies from two devices merge record by record and the newest change wins. A deleted record stays as an
+ * empty marker so that an older copy cannot bring it back.
+ */
+const KEY = "dr.records";
+const DEVICE = "dr.device";
+
+export const isRecord = (r) =>
+  !!r && typeof r === "object" && typeof r.id === "string" && typeof r.kind === "string" && Number.isFinite(r.updatedAt);
+
+export function mergeRecords(a, b) {
+  const out = { ...a };
+  for (const r of Object.values(b || {})) {
+    if (!isRecord(r)) continue;
+    const mine = out[r.id];
+    if (!mine || r.updatedAt > mine.updatedAt || (r.updatedAt === mine.updatedAt && JSON.stringify(r) > JSON.stringify(mine))) {
+      out[r.id] = r;
+    }
+  }
+  return out;
+}
+
+export const newId = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(9)), (b) => b.toString(36).padStart(2, "0")).join("");
+
+export function createStore(storage) {
+  let records = {};
+  const listeners = new Set();
+  const read = () => {
+    try { return mergeRecords({}, JSON.parse(storage.getItem(KEY) || "{}")); } catch { return {}; }
+  };
+  records = read();
+
+  const save = (local) => {
+    storage.setItem(KEY, JSON.stringify(records)); // throws when storage is blocked or full; callers show it
+    listeners.forEach((fn) => fn(local));
+  };
+  const list = (kind) => Object.values(records).filter((r) => r.kind === kind && !r.deleted);
+
+  return {
+    doctors: () => list("doctor").sort((a, b) => a.specialty.localeCompare(b.specialty) || a.name.localeCompare(b.name)),
+    visits: () => list("visit").sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)),
+    get: (id) => (records[id] && !records[id].deleted ? records[id] : undefined),
+    settings: () => ({ frontDesk: "", visitMinutes: 60, ...records.settings }),
+    put(record) {
+      const updatedAt = Math.max(Date.now(), (records[record.id]?.updatedAt || 0) + 1);
+      const before = records;
+      records = { ...records, [record.id]: { ...record, updatedAt } };
+      try { save(true); } catch (e) { records = before; throw e; }
+      return records[record.id];
+    },
+    remove(id) {
+      const r = records[id];
+      if (r) this.put({ id, kind: r.kind, deleted: true });
+    },
+    all: () => records,
+    /** Takes in another copy. Returns true if anything here changed. */
+    merge(other) {
+      const next = mergeRecords(records, other);
+      if (JSON.stringify(next) === JSON.stringify(records)) return false;
+      const before = records;
+      records = next;
+      try { save(false); } catch (e) { records = before; throw e; }
+      return true;
+    },
+    reload() { records = read(); },
+    onChange(fn) { listeners.add(fn); },
+    deviceId() {
+      let id = storage.getItem(DEVICE);
+      if (!id) storage.setItem(DEVICE, (id = newId()));
+      return id;
+    },
+  };
+}
+
+export const exportText = (store) => JSON.stringify({ app: "doctor-visits", version: 1, records: store.all() }, null, 2);
+
+export function parseExport(text) {
+  let data;
+  try { data = JSON.parse(text); } catch { data = null; }
+  if (data?.app !== "doctor-visits" || typeof data.records !== "object" || !data.records) {
+    throw new Error("That file is not a Doctor Visits copy.");
+  }
+  return data.records;
+}
