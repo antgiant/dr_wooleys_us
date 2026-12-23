@@ -2,13 +2,14 @@
 
 A phone app (PWA) at https://dr.wooleys.us for scheduling doctor visits around a bus schedule.
 
-1. Add each doctor once: specialty, name, office addresses and phone.
+1. Add each doctor once: specialty, name, usual office and phone, plus any other offices.
 2. Tap **Schedule a visit**, choose the specialty, and see the days and times the bus can get to that office.
-3. Save the visit, send it to Apple Calendar with one tap, and tell the front desk.
+3. Use **Change office** when a visit is at a different location; the days and times follow the office.
+4. Save the visit, send it to Apple Calendar with one tap, and tell the front desk.
 
 ## Where the information is kept
 
-On the device, in the browser's own storage. If the person chooses, it is also backed up to their own OneDrive or Google Drive, which is how two devices stay in step. There is no server and nothing personal is in this repository.
+On the device, in the browser's own storage. It can also be kept in a OneDrive or Google Drive account. Two people share one list by signing in to the same account on both phones; changes merge record by record, and an open app checks for new ones every minute. There is no server and nothing personal is in this repository.
 
 ## Rules it follows
 

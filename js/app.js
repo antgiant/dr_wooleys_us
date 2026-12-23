@@ -84,7 +84,7 @@ function home() {
   const hasDoctors = store.doctors().length > 0;
   return [
     h("h1", {}, "Doctor visits"),
-    cloud.choice() && cloud.status() === "signin" && h("a", { class: "card note", href: "#/settings" }, "Backup is paused. Tap here to sign in again."),
+    cloud.choice() && cloud.status() === "signin" && h("a", { class: "card note", href: "#/settings" }, "Sharing is paused. Tap here to sign in again."),
     hasDoctors
       ? h("a", { class: "btn main", href: "#/schedule" }, "Schedule a visit")
       : h("div", { class: "card" }, h("p", {}, "Start by adding a doctor. Then this app can show the days the bus goes to that office."),
@@ -97,7 +97,12 @@ function home() {
 
 // ---- Scheduling ----
 
-const officeHref = (d, o) => `#/schedule/doctor/${d.id}/${o.id}`;
+/** The first office in a doctor's list is the usual one. With a visit, choosing a time changes that visit instead of adding one. */
+const officeHref = (d, o, visitId) => `#/schedule/doctor/${d.id}/${o.id}${visitId ? `/${visitId}` : ""}`;
+const officesHref = (d, visitId) => `#/schedule/offices/${d.id}${visitId ? `/${visitId}` : ""}`;
+const mapSearch = (d) => `https://maps.apple.com/search?query=${encodeURIComponent(`${d.name} ${d.specialty}`)}`;
+/** True if the bus can make this day and time at an area, whatever the notice. */
+const busCanMake = (area, v) => timesOn(v.date, area, new Date(0)).includes(v.time);
 
 function specialties() {
   const groups = bySpecialty();
@@ -106,7 +111,7 @@ function specialties() {
     h("h1", {}, "What kind of doctor?"),
     groups.map((g) => {
       const only = g.doctors.length === 1 && g.doctors[0];
-      const href = only && only.offices.length === 1 ? officeHref(only, only.offices[0]) : `#/schedule/kind/${encodeURIComponent(g.key)}`;
+      const href = only ? officeHref(only, only.offices[0]) : `#/schedule/kind/${encodeURIComponent(g.key)}`;
       return h("a", { class: "card", href }, h("strong", {}, g.name), h("span", { class: "soft" }, and(g.doctors.map((d) => d.name))));
     }),
     !groups.length && h("a", { class: "btn main", href: "#/doctor/new" }, "Add a doctor"),
@@ -118,23 +123,66 @@ function chooseDoctor(key) {
   if (!g) return specialties();
   return [
     back("#/schedule"),
-    h("h1", {}, "Which doctor and office?"),
-    g.doctors.flatMap((d) => d.offices.map((o) => h("a", { class: "card", href: officeHref(d, o) },
-      h("strong", {}, d.name), h("span", { class: "soft address" }, o.address)))),
+    h("h1", {}, "Which doctor?"),
+    g.doctors.map((d) => h("a", { class: "card", href: officeHref(d, d.offices[0]) },
+      h("strong", {}, d.name), h("span", { class: "soft address" }, d.offices[0].address))),
+  ];
+}
+
+/** Choose another of the doctor's offices, for a new visit or for one already saved. */
+function chooseOffice(docId, visitId) {
+  const d = store.get(docId);
+  const v = visitId && store.get(visitId);
+  if (!d || (visitId && !v)) return home();
+  const current = v ? d.offices.find((o) => o.address === v.address)?.id : pick.office;
+  const choose = (o) => {
+    if (!v) return go(officeHref(d, o));
+    if (!busCanMake(o.area, v)) return go(officeHref(d, o, v.id));
+    if (o.id !== current && !attempt(() => store.put({ ...v, address: o.address, phone: o.phone, calendarAt: 0, deskTold: false, moved: !!(v.calendarAt || v.moved) }))) return undefined;
+    return location.replace(`#/visit/${v.id}`);
+  };
+  const fields = officeFields({}, 0, "New office");
+  const form = h("form", {
+    onsubmit: (e) => {
+      e.preventDefault();
+      if (!filledIn(form)) return;
+      const o = readOffice(fields);
+      if (attempt(() => store.put({ ...store.get(d.id), offices: [...store.get(d.id).offices, o] }))) choose(o);
+    },
+  }, fields, h("button", { class: "main" }, "Save and use this office"));
+  return [
+    back(v ? `#/visit/${v.id}` : officeHref(d, d.offices.find((o) => o.id === current) || d.offices[0])),
+    h("h1", {}, `Which ${d.name} office?`),
+    d.offices.map((o, i) => h("button", { type: "button", class: "card office", "aria-pressed": String(o.id === current), onclick: () => choose(o) },
+      h("strong", {}, i ? o.area === "none" ? "Another office" : o.area : "Usual office"),
+      h("span", { class: "address" }, o.address),
+      o.id === current && h("span", { class: "ready" }, "Chosen now"),
+      v && o.id !== current && !busCanMake(o.area, v) && h("span", { class: "note" }, "The bus can't go there at this visit's day and time. You would pick a new time."))),
+    h("details", {}, h("summary", { class: "back" }, "Use an office that isn't listed"),
+      h("p", {}, "Ask the doctor's office for the address and phone number, or look for them on the map. It is saved here for next time."),
+      h("a", { class: "btn", href: mapSearch(d), target: "_blank", rel: "noopener" }, "Look on the map"),
+      form),
   ];
 }
 
 let pick = {}; // the day and time being chosen, kept while on one office's page
 
-function chooseTime(docId, officeId) {
+function chooseTime(docId, officeId, visitId) {
   const d = store.get(docId);
+  const v = visitId && store.get(visitId);
   const o = d?.offices.find((x) => x.id === officeId);
-  if (!o) return specialties();
-  const key = `${docId}/${officeId}`;
-  if (pick.key !== key) pick = { key, month: (firstRideDay(o.area) || toYmd(new Date())).slice(0, 7), day: "", time: "" };
-  if (pick.time) return confirmVisit(d, o);
+  if (!o || (visitId && !v)) return specialties();
+  const key = `${docId}/${officeId}/${visitId}`;
+  if (pick.key !== key) pick = { key, month: (firstRideDay(o.area) || toYmd(new Date())).slice(0, 7), day: "", time: "", office: officeId };
+  if (pick.time) return confirmVisit(d, o, v);
 
-  const head = [back("#/schedule"), h("h1", {}, d.name), h("p", { class: "soft address" }, `${d.specialty}\n${o.address}`)];
+  const head = [
+    v ? back(`#/visit/${v.id}`) : back("#/schedule"),
+    h("h1", {}, d.name),
+    v && h("p", { class: "note" }, `Pick a new time. Your visit stays ${longDate(v.date)} at ${niceTime(v.time)} until you save the new one.`),
+    h("div", { class: "card" }, h("p", {}, h("b", {}, o === d.offices[0] ? "Usual office" : "Different office"), h("br"), h("span", { class: "address" }, o.address)),
+      h("a", { class: "btn", href: officesHref(d, v?.id) }, "Change office")),
+  ];
   if (!ridesFor(o.area).length) {
     return [...head, h("div", { class: "card note" }, h("p", {}, "The bus schedule does not list this office's area, so there are no ride times to show."),
       h("p", {}, "Call the front desk to ask about a ride.")),
@@ -183,7 +231,7 @@ function timesView(area) {
   const button = (t) => h("button", { type: "button", "aria-label": niceTime(t), onclick: () => { pick.time = t; render(); } }, niceTime(t).slice(0, -3));
   const am = times.filter((t) => t < "12:00"), pm = times.filter((t) => t >= "12:00");
   const holiday = holidayOn(pick.day);
-  const same = store.visits().filter((v) => v.date === pick.day);
+  const same = store.visits().filter((v) => v.date === pick.day && !pick.key.endsWith(`/${v.id}`));
   return h("section", { class: "card", id: "times" },
     h("h2", {}, longDate(pick.day)),
     holiday && h("p", { class: "note" }, `This is ${holiday}. Check that the bus is running and the office is open.`),
@@ -191,7 +239,7 @@ function timesView(area) {
     h("div", { class: "times" }, am.length > 0 && h("h3", {}, "Morning"), am.map(button), pm.length > 0 && h("h3", {}, "Afternoon"), pm.map(button)));
 }
 
-function confirmVisit(d, o) {
+function confirmVisit(d, o, old) {
   const undo = () => { pick.time = ""; render(); };
   return [
     h("h1", {}, "Is this right?"),
@@ -203,7 +251,7 @@ function confirmVisit(d, o) {
     h("button", {
       class: "main", type: "button", onclick: () => attempt(() => {
         const v = store.put({
-          id: newId(), kind: "visit", doctorId: d.id, doctorName: d.name, specialty: d.specialty, address: o.address, phone: o.phone,
+          id: old?.id || newId(), moved: !!(old?.calendarAt || old?.moved), kind: "visit", doctorId: d.id, doctorName: d.name, specialty: d.specialty, address: o.address, phone: o.phone,
           date: pick.day, time: pick.time,
         });
         pick = {};
@@ -223,6 +271,9 @@ function visitPage(id) {
   const ev = eventFor(v, s.visitMinutes);
   const mark = (change) => attempt(() => store.put({ ...store.get(id), ...change }));
   const past = isPast(v);
+  const d = store.get(v.doctorId);
+  const office = d?.offices.find((o) => o.address === v.address);
+  const changeTime = office && { d, o: office };
   return [
     back("#/", "Visits"),
     h("h1", {}, v.doctorName),
@@ -236,6 +287,7 @@ function visitPage(id) {
       h("span", { class: "num" }, v.calendarAt ? "✓" : "1"),
       h("div", {},
         h("h2", {}, v.calendarAt ? "Sent to your calendar" : "Put it on your calendar"),
+        v.moved && h("p", { class: "note" }, "This visit changed. Delete the old one from your calendar, then add it again."),
         h("a", {
           class: `btn ${v.calendarAt ? "" : "main"}`, href: shortcutLink(CONFIG.shortcutName, ev),
           onclick: () => setTimeout(() => { mark({ calendarAt: Date.now() }); render(true); }, 800),
@@ -248,9 +300,12 @@ function visitPage(id) {
       h("span", { class: "num" }, v.deskTold ? "✓" : "2"),
       h("div", {},
         h("h2", {}, v.deskTold ? "The front desk knows" : "Tell the front desk"),
+        v.moved && !v.deskTold && h("p", {}, h("b", {}, "Tell them this visit changed.")),
         !v.deskTold && h("p", {}, "Give them the day, time and address so the bus is saved for you. They need at least 24 hours' notice."),
         !v.deskTold && callButton(s.frontDesk, "Call the front desk", "main"),
         h("button", { type: "button", onclick: () => { mark({ deskTold: !v.deskTold }); render(true); } }, v.deskTold ? "Not yet, undo this" : "I told them"))),
+    !past && store.get(v.doctorId) && h("a", { class: "btn", href: officesHref(store.get(v.doctorId), v.id) }, "Change office"),
+    !past && changeTime && h("a", { class: "btn", href: officeHref(changeTime.d, changeTime.o, v.id) }, "Change day or time"),
     h("button", {
       class: "stop", type: "button", onclick: () => {
         const text = past ? "Remove this visit from the list?" : "Cancel this visit? Also call the doctor's office and the front desk, and delete it from your calendar.";
@@ -274,7 +329,18 @@ function doctors() {
   ];
 }
 
-function officeFields(o, n) {
+const readOffice = (f) => ({
+  id: f.dataset.office, address: f.querySelector("[name=address]").value.trim(),
+  area: f.querySelector("[name=area]").value, phone: f.querySelector("[name=phone]").value.trim(),
+});
+/** The browser checks for empty boxes; this also catches ones holding only spaces. */
+function filledIn(form) {
+  const blank = [...form.querySelectorAll("input[required], textarea[required]")].find((el) => !el.value.trim());
+  if (blank) { blank.value = ""; blank.reportValidity(); }
+  return !blank;
+}
+
+function officeFields(o, n, title = n ? "Another office" : "Usual office") {
   const area = h("select", { name: "area", required: true },
     h("option", { value: "" }, "Choose the area"), AREAS.map((a) => h("option", { value: a }, a)), h("option", { value: "none" }, "Somewhere else"));
   area.value = o.area || "";
@@ -286,10 +352,19 @@ function officeFields(o, n) {
   });
   address.value = o.address || "";
   const box = h("fieldset", { "data-office": o.id || newId() },
-    h("legend", {}, n ? "Another office" : "Office"),
+    h("legend", {}, title),
     h("label", {}, "Address", address),
     h("label", {}, "Area on the bus schedule", h("small", {}, "This decides which days the bus can go."), area),
     h("label", {}, "Phone", h("input", { name: "phone", type: "tel", required: true, autocomplete: "off", value: o.phone || "" })),
+    n > 0 && h("button", {
+      type: "button", onclick: () => {
+        const first = box.parentElement.firstElementChild;
+        first.replaceWith(officeFields(readOffice(first), 1));
+        box.parentElement.prepend(officeFields(readOffice(box), 0));
+        box.remove();
+        scrollTo({ top: 0, behavior: "smooth" });
+      },
+    }, "Make this the usual office"),
     n > 0 && h("button", { type: "button", class: "stop", onclick: () => box.remove() }, "Remove this office"));
   return box;
 }
@@ -302,15 +377,11 @@ function doctorPage(id) {
   const form = h("form", {
     onsubmit: (e) => {
       e.preventDefault();
+      if (!filledIn(form)) return;
       const record = {
         id: d.id || newId(), kind: "doctor", specialty: form.specialty.value.trim(), name: form.doctor.value.trim(),
-        offices: [...offices.children].map((f) => ({
-          id: f.dataset.office, address: f.querySelector("[name=address]").value.trim(),
-          area: f.querySelector("[name=area]").value, phone: f.querySelector("[name=phone]").value.trim(),
-        })),
+        offices: [...offices.children].map(readOffice),
       };
-      const blank = [form.specialty, form.doctor, ...form.querySelectorAll("textarea, [type=tel]")].find((el) => !el.value.trim());
-      if (blank) { blank.value = ""; blank.reportValidity(); return; }
       if (attempt(() => store.put(record))) go("#/doctors");
     },
   },
@@ -324,6 +395,7 @@ function doctorPage(id) {
   return [
     back("#/doctors", "Doctors"),
     h("h1", {}, d.id ? d.name : "Add a doctor"),
+    d.id && h("a", { class: "btn", href: mapSearch(d), target: "_blank", rel: "noopener" }, "Look for offices on the map"),
     form,
     d.id && h("button", {
       class: "stop", type: "button",
@@ -336,8 +408,8 @@ function doctorPage(id) {
 
 const CLOUD_NAMES = { microsoft: "OneDrive", google: "Google Drive" };
 const CLOUD_STATUS = {
-  saving: "Saving…", saved: "Everything is backed up.", offline: "No internet right now. It will catch up later.",
-  signin: "Please sign in again to keep backing up.", error: "The last backup did not work. It will try again.",
+  saving: "Saving…", saved: "Up to date.", offline: "No internet right now. It will catch up later.",
+  signin: "Please sign in again to keep sharing.", error: "The last update did not go through. It will try again.",
 };
 let message = "";
 
@@ -374,13 +446,14 @@ function settings() {
         ? [h("p", {}, "Do this once on each iPhone. Tap the button, then tap Add Shortcut. The first time you use it, tap Allow."),
           h("a", { class: "btn main", href: CONFIG.shortcutUrl }, "Get the calendar shortcut")]
         : h("p", {}, "The calendar shortcut is not ready yet. Until it is, use “It didn't work” on a visit to add it from a calendar file.")),
-    h("h2", {}, "Backup"),
+    h("h2", {}, "Sharing and backup"),
     h("section", { class: "card" },
-      h("p", {}, chosen ? `Saved on this device and in your ${CLOUD_NAMES[chosen]}.` : "Everything is saved on this device only."),
+      h("p", {}, chosen ? `Saved on this device and in ${CLOUD_NAMES[chosen]}. Every phone signed in to the same account sees and edits the same list.` : "Everything is saved on this device only."),
       chosen && h("p", { role: "status" }, CLOUD_STATUS[cloud.status()] || ""),
       chosen && cloud.status() === "signin" && h("button", { class: "main", type: "button", onclick: connect(chosen) }, "Sign in again"),
       chosen && h("button", { type: "button", onclick: async () => { await cloud.disconnect(); render(true); } }, `Stop using ${CLOUD_NAMES[chosen]}`),
-      !chosen && offered.map((c) => h("button", { type: "button", onclick: connect(c) }, `Back up to ${CLOUD_NAMES[c]}`)),
+      !chosen && offered.length > 0 && h("p", {}, "To share one list between two phones, sign in to the same account on both."),
+      !chosen && offered.map((c) => h("button", { type: "button", onclick: connect(c) }, `Share using ${CLOUD_NAMES[c]}`)),
       h("button", { type: "button", onclick: () => download(`doctor-visits-${toYmd(new Date())}.json`, "application/json", exportText(store)) }, "Save a copy to a file"),
       h("button", { type: "button", onclick: () => file.click() }, "Load a copy from a file"), file),
     h("h2", {}, "Bus schedule"),
@@ -393,10 +466,10 @@ function settings() {
 // ---- Start ----
 
 function render(stay = false) {
-  const [a = "", b = "", c = "", d = ""] = route();
+  const [a = "", b = "", c = "", d = "", e = ""] = route();
   if (a !== "schedule") pick = {};
   if (a !== "settings") message = "";
-  const page = a === "schedule" ? (b === "kind" ? chooseDoctor(c) : b === "doctor" ? chooseTime(c, d) : specialties())
+  const page = a === "schedule" ? (b === "kind" ? chooseDoctor(c) : b === "doctor" ? chooseTime(c, d, e) : b === "offices" ? chooseOffice(c, d) : specialties())
     : a === "visit" ? visitPage(b) : a === "doctors" ? doctors() : a === "doctor" ? doctorPage(b) : a === "settings" ? settings() : home();
   view.replaceChildren(...page.flat(Infinity).filter(Boolean));
   const tab = a === "doctors" || a === "doctor" ? "#/doctors" : a === "settings" ? "#/settings" : "#/";
@@ -405,7 +478,7 @@ function render(stay = false) {
 }
 
 /** Redraws without throwing away anything being typed. */
-const refresh = () => { if (route()[0] !== "doctor" && !view.contains(document.activeElement?.closest("input, select, textarea"))) render(true); };
+const refresh = () => { if (route()[0] !== "doctor" && route()[1] !== "offices" && !view.contains(document.activeElement?.closest("input, select, textarea"))) render(true); };
 
 await cloud.finishSignIn();
 addEventListener("hashchange", () => render());
@@ -414,6 +487,6 @@ addEventListener("online", () => cloud.sync());
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { cloud.sync(); refresh(); } });
 store.onChange((local) => { if (!local) refresh(); });
 render();
-cloud.sync();
+cloud.start();
 navigator.storage?.persist?.();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");

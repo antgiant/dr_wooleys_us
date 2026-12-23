@@ -1,5 +1,6 @@
 /**
- * Optional backup to the person's own OneDrive or Google Drive. Nothing goes to any other server.
+ * Optional storage in a OneDrive or Google Drive account. Nothing goes to any other server.
+ * Two people share one list by signing in to the same account on both phones.
  *
  * Every device writes one file of its own (visits-<device>.json) and reads everyone else's, then merges them
  * record by record. Two devices can never overwrite each other's file.
@@ -9,6 +10,9 @@ import { exportText, parseExport } from "./store.js";
 
 const CHOICE = "dr.cloud"; // "microsoft" | "google" | absent
 const HINT = "dr.googleHint";
+const AUTO = "dr.autoSignIn"; // set for this launch once an automatic sign-in was tried, so a failure cannot loop
+const RETURN = "dr.returnTo";
+const POLL_MS = 60e3;
 const GRAPH = "https://graph.microsoft.com/v1.0/me/drive/special/approot";
 const DRIVE = "https://www.googleapis.com/drive/v3/files";
 const UPLOAD = "https://www.googleapis.com/upload/drive/v3/files";
@@ -92,6 +96,9 @@ export async function syncOnce(store, files) {
 
 // ---- sign-in (browser only) ----
 
+/** Microsoft ends a web app's sign-in after about a day, under several error names. Anything but a connection problem means sign in. */
+export const needsSignIn = (e) => !/network|connect|request_failed|resolution|openid_config|timed?_?out/i.test(`${e?.errorCode || e?.message}`);
+
 const loaded = {};
 const loadScript = (src) => (loaded[src] ??= new Promise((ok, fail) => {
   const s = Object.assign(document.createElement("script"), { src, async: true, onload: ok });
@@ -120,8 +127,11 @@ async function msToken() {
   const app = await msApp();
   const account = app.getAllAccounts()[0];
   if (!account) throw authError();
-  try { return (await app.acquireTokenSilent({ scopes: MS_SCOPES, account })).accessToken; }
-  catch (e) { throw e instanceof window.msal.InteractionRequiredAuthError ? authError() : e; }
+  try {
+    // No hidden iframe: iPhones block it, so it would only add a long wait before the same answer.
+    const cacheLookupPolicy = window.msal.CacheLookupPolicy.AccessTokenAndRefreshToken;
+    return (await app.acquireTokenSilent({ scopes: MS_SCOPES, account, cacheLookupPolicy })).accessToken;
+  } catch (e) { throw needsSignIn(e) ? authError() : e; }
 }
 
 let google = null; // { token, until }
@@ -161,6 +171,11 @@ export function createCloud(store, onStatus) {
     if (busy) { again = true; return busy; }
     return (busy = run().finally(() => { busy = null; }));
   };
+  const signInRedirect = async (options) => {
+    sessionStorage.setItem(RETURN, options.loginHint ? location.hash || "#/" : "#/settings");
+    await (await msApp()).loginRedirect({ scopes: MS_SCOPES, ...options });
+  };
+  setInterval(() => { if (!document.hidden && choice() && status !== "signin") sync(); }, POLL_MS);
   store.onChange((local) => { if (local && choice()) { clearTimeout(timer); timer = setTimeout(sync, 1500); } });
 
   return {
@@ -172,15 +187,23 @@ export function createCloud(store, onStatus) {
       if (!CONFIG.microsoftClientId || !/[#&](code|error)=/.test(location.hash)) return;
       try {
         const r = await (await msApp()).handleRedirectPromise();
-        if (r?.account) localStorage.setItem(CHOICE, "microsoft");
+        if (r?.account) { localStorage.setItem(CHOICE, "microsoft"); sessionStorage.removeItem(AUTO); }
       } catch { status = "signin"; }
-      history.replaceState(null, "", "#/settings");
+      history.replaceState(null, "", sessionStorage.getItem(RETURN) || "#/settings");
+    },
+    /** First sync after opening. If the daily sign-in ran out, goes straight back to the same account, once, usually with nothing to type. */
+    async start() {
+      await sync();
+      if (choice() !== "microsoft" || status !== "signin" || sessionStorage.getItem(AUTO)) return;
+      const loginHint = (await msApp()).getAllAccounts()[0]?.username;
+      if (!loginHint || /^#\/(doctor\/|schedule)/.test(location.hash)) return; // never leave a page someone is filling in
+      sessionStorage.setItem(AUTO, "1");
+      await signInRedirect({ loginHint });
     },
     /** Must be called straight from a tap. */
     async connect(which) {
       if (which === "microsoft") {
-        const app = await msApp();
-        await app.loginRedirect({ scopes: MS_SCOPES, prompt: "select_account" });
+        await signInRedirect({ prompt: "select_account" });
         return;
       }
       await googleSignIn(localStorage.getItem(HINT) ? "" : "consent");

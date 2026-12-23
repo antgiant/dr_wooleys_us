@@ -4,7 +4,7 @@ process.env.TZ = "America/New_York";
 const { timesOn, areaFromAddress, firstRideDay, holidayOn, readyBy, toTime, AREAS } = await import("../js/schedule.js");
 const { createStore, mergeRecords, exportText, parseExport } = await import("../js/store.js");
 const { eventFor, shortcutLink, icsFor } = await import("../js/calendar.js");
-const { syncOnce, oneDriveFiles, googleFiles } = await import("../js/cloud.js");
+const { needsSignIn, syncOnce, oneDriveFiles, googleFiles } = await import("../js/cloud.js");
 
 const NOW = new Date(2026, 11, 23, 16, 0); // Wednesday
 const ends = (ymd, area) => { const t = timesOn(ymd, area, NOW); return t.length ? [t[0], t.at(-1)] : null; };
@@ -119,4 +119,21 @@ for (const [name, make, fake] of [["OneDrive", oneDriveFiles, fakeOneDrive], ["G
 }
 test("an expired sign-in is reported as one", async () => {
   await assert.rejects(syncOnce(createStore(memory()), oneDriveFiles(async () => reply({}, 401), async () => "t")), (e) => e.auth === true);
+});
+test("only connection problems avoid the sign-in prompt", () => {
+  for (const c of ["invalid_grant", "interaction_required", "no_tokens_found"]) assert.equal(needsSignIn({ errorCode: c }), true, c);
+  for (const c of ["no_network_connectivity", "post_request_failed", "network_error", "endpoints_resolution_error"]) assert.equal(needsSignIn({ errorCode: c }), false, c);
+});
+test("two people changing different things at once both keep their change", async () => {
+  const files = oneDriveFiles(fakeOneDrive(), async () => "token");
+  const mom = createStore(memory()), kid = createStore(memory());
+  mom.put({ id: "d", kind: "doctor", specialty: "Eyes", name: "A", offices: [] });
+  await syncOnce(mom, files); await syncOnce(kid, files);
+  mom.put({ id: "v", kind: "visit", date: "2027-01-04", time: "10:00" });
+  kid.put({ ...kid.get("d"), name: "A. New" });
+  await Promise.all([syncOnce(mom, files), syncOnce(kid, files)]);
+  await syncOnce(mom, files); await syncOnce(kid, files);
+  assert.deepEqual(mom.all(), kid.all());
+  assert.equal(mom.get("d").name, "A. New");
+  assert.equal(kid.visits().length, 1);
 });
