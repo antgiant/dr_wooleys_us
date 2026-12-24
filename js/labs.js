@@ -4,7 +4,8 @@
  */
 export const LABS = {
   "schedule-default": {
-    name: "Quest Diagnostics",
+    name: "",
+    practice: "Quest Diagnostics",
     specialty: "Lab",
     offices: [
       { id: "quest-longwood", address: "1903 W State Road 434\nLongwood, FL 32750", area: "Longwood", phone: "407-725-1282" },
@@ -26,7 +27,7 @@ const digits = (phone) => String(phone || "").replace(/\D/g, "").slice(-10);
 export function labsToAdd(scheduleId, doctors) {
   const lab = LABS[scheduleId];
   if (!lab) return null;
-  const mine = doctors.find((d) => d.name.toLowerCase().includes("quest"));
+  const mine = doctors.find((d) => `${d.name} ${d.practice}`.toLowerCase().includes("quest"));
   if (!mine) return { id: `lab-${scheduleId}`, kind: "doctor", ...lab, labs: scheduleId };
   if (mine.labs === scheduleId) return null;
   const have = new Set(mine.offices.map((o) => digits(o.phone)));

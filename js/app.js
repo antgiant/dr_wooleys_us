@@ -165,6 +165,9 @@ function home() {
 /** The first office in a doctor's list is the usual one. With a visit, choosing a time changes that visit instead of adding one. */
 const officeHref = (d, o, visitId) => `#/schedule/doctor/${d.id}/${o.id}${visitId ? `/${visitId}` : ""}`;
 const officesHref = (d, visitId) => `#/schedule/offices/${d.id}${visitId ? `/${visitId}` : ""}`;
+/** What a doctor is called on screen: the practice stands in when there is no doctor's name. */
+const titleOf = (d) => d.name || d.practice || "";
+const practiceOf = (d) => (d.name && d.practice) || "";
 const mapSearch = (d) => `https://maps.apple.com/search?query=${encodeURIComponent([d.name, d.practice, d.specialty].filter(Boolean).join(" "))}`;
 /** True for a coming visit the bus no longer covers, because the schedule changed after it was saved. */
 const stranded = (v) => {
@@ -183,7 +186,7 @@ function specialties() {
     groups.map((g) => {
       const only = g.doctors.length === 1 && g.doctors[0];
       const href = only ? officeHref(only, only.offices[0]) : `#/schedule/kind/${encodeURIComponent(g.key)}`;
-      return h("a", { class: "card", href }, h("strong", {}, g.name), h("span", { class: "soft" }, and(g.doctors.map((d) => d.name))));
+      return h("a", { class: "card", href }, h("strong", {}, g.name), h("span", { class: "soft" }, and(g.doctors.map(titleOf))));
     }),
     !groups.length && h("a", { class: "btn main", href: "#/doctor/new" }, "Add Doctor"),
   ];
@@ -196,7 +199,7 @@ function chooseDoctor(key) {
     back("#/schedule"),
     h("h1", {}, "Which doctor?"),
     g.doctors.map((d) => h("a", { class: "card", href: officeHref(d, d.offices[0]) },
-      h("strong", {}, d.name), h("span", { class: "soft address" }, d.offices[0].address))),
+      h("strong", {}, titleOf(d)), h("span", { class: "soft address" }, d.offices[0].address))),
   ];
 }
 
@@ -204,7 +207,7 @@ function chooseDoctor(key) {
 /** True, after saying so, if the other person has this doctor open for editing. */
 async function beingEdited(d) {
   if ((await edits.isFree(d.id)) || cloud.status() !== "saved") return false;
-  alert(`${gateName("")} is editing ${d.name} right now. Try again when they are done.`);
+  alert(`${gateName("")} is editing ${titleOf(d)} right now. Try again when they are done.`);
   return true;
 }
 
@@ -231,7 +234,7 @@ function chooseOffice(docId, visitId) {
   }, fields, h("button", { class: "main" }, "Save and use this office"));
   return [
     back(v ? `#/visit/${v.id}` : officeHref(d, d.offices.find((o) => o.id === current) || d.offices[0])),
-    h("h1", {}, `Which ${d.name} office?`),
+    h("h1", {}, `Which ${titleOf(d)} office?`),
     d.offices.map((o, i) => h("button", { type: "button", class: "card office", "aria-pressed": String(o.id === current), onclick: () => choose(o) },
       h("strong", {}, i ? o.area === "none" ? "Another office" : o.area : "Usual office"),
       h("span", { class: "address" }, o.address),
@@ -258,10 +261,10 @@ function chooseTime(docId, officeId, visitId) {
 
   const head = [
     v ? back(`#/visit/${v.id}`) : back("#/schedule"),
-    h("h1", {}, d.name),
+    h("h1", {}, titleOf(d)),
     h("p", { class: "under" }, d.specialty),
     v && h("p", { class: "note" }, `Pick a new time. Your visit stays ${longDate(v.date)} at ${niceTime(v.time)} until you save the new one.`),
-    h("div", { class: "card" }, h("p", {}, h("b", {}, o === d.offices[0] ? "Usual office" : "Different office"), h("br"), d.practice && [d.practice, h("br")], h("span", { class: "address" }, o.address)),
+    h("div", { class: "card" }, h("p", {}, h("b", {}, o === d.offices[0] ? "Usual office" : "Different office"), h("br"), practiceOf(d) && [practiceOf(d), h("br")], h("span", { class: "address" }, o.address)),
       h("a", { class: "btn", href: officesHref(d, v?.id) }, "Change office")),
   ];
   if (!bus().versions.some((x) => ridesFor(x, o.area).length)) {
@@ -339,13 +342,13 @@ function confirmVisit(d, o, old) {
     h("h1", {}, "Is this right?"),
     h("div", { class: "card" },
       h("p", { class: "when" }, longDate(pick.day), h("br"), niceTime(pick.time)),
-      h("p", {}, h("b", {}, d.name), h("br"), d.specialty, d.practice && [h("br"), d.practice]),
+      h("p", {}, h("b", {}, titleOf(d)), h("br"), d.specialty, practiceOf(d) && [h("br"), practiceOf(d)]),
       h("p", { class: "address" }, o.address),
       h("p", { class: "ready" }, `Be downstairs by ${niceTime(toTime(readyBy(bus(), pick.day, pick.time)))}`)),
     h("button", {
       class: "main", type: "button", onclick: () => attempt(() => {
         const v = store.put({
-          id: old?.id || newId(), kind: "visit", doctorId: d.id, doctorName: d.name, practice: d.practice || "", specialty: d.specialty, address: o.address, phone: o.phone,
+          id: old?.id || newId(), kind: "visit", doctorId: d.id, doctorName: titleOf(d), practice: practiceOf(d), specialty: d.specialty, address: o.address, phone: o.phone,
           date: pick.day, time: pick.time,
         });
         pick = {};
@@ -447,12 +450,12 @@ function doctors() {
     h("h1", {}, "My doctors"),
     h("a", { class: "btn main", href: "#/doctor/new" }, "Add Doctor"),
     list.map((d) => h("section", { class: "card", id: `doctor-${d.id}` },
-      h("strong", {}, d.name), h("span", { class: "soft" }, d.specialty),
-      d.practice && h("p", {}, d.practice),
+      h("strong", {}, titleOf(d)), h("span", { class: "soft" }, d.specialty),
+      practiceOf(d) && h("p", {}, practiceOf(d)),
       d.offices.map((o, i) => h("div", { class: "place" },
         h("p", { class: "address" }, [o.address, o.phone].filter(Boolean).join("\n")),
         d.offices.length > 1 && checkRow(`usual-${d.id}`, !i, i ? "Make usual office" : "Usual office", () => makeUsual(d.id, o.id)))),
-      h("a", { class: "btn", href: `#/doctor/${d.id}`, "aria-label": `Edit ${d.name}` }, "Edit"))),
+      h("a", { class: "btn", href: `#/doctor/${d.id}`, "aria-label": `Edit ${titleOf(d)}` }, "Edit"))),
     !list.length && h("p", { class: "soft" }, "No doctors yet."),
     lab && h("button", { type: "button", onclick: () => { if (attempt(() => store.put(lab))) render(true); } }, "Add nearby Quest labs"),
   ];
@@ -507,9 +510,15 @@ function doctorPage(id) {
   const offices = h("div", {}, d.offices.map((o, i) => officeFields(o, i)));
   const known = [...new Set(store.doctors().map((x) => x.specialty))];
   const form = h("form", {
+    oninput: () => form.doctor.setCustomValidity(""),
     onsubmit: (e) => {
       e.preventDefault();
       if (!filledIn(form)) return;
+      if (!form.doctor.value.trim() && !form.practice.value.trim()) {
+        form.doctor.setCustomValidity("Enter the doctor's name or the practice name.");
+        form.doctor.reportValidity();
+        return;
+      }
       if (changedSince(d)) return;
       const record = {
         id: d.id || newId(), kind: "doctor", ...(d.labs && { labs: d.labs }), specialty: form.specialty.value.trim(), name: form.doctor.value.trim(), practice: form.practice.value.trim(),
@@ -521,19 +530,19 @@ function doctorPage(id) {
     h("label", {}, "Specialty", h("small", {}, "For example: Heart, Eyes, Skin"),
       h("input", { name: "specialty", required: true, list: "known", autocomplete: "off", autocapitalize: "words", value: d.specialty || "" })),
     h("datalist", { id: "known" }, known.map((k) => h("option", { value: k }))),
-    h("label", {}, "Doctor's name", h("input", { name: "doctor", required: true, autocomplete: "off", autocapitalize: "words", value: d.name || "" })),
+    h("label", {}, "Doctor's name", h("small", {}, "Leave blank to use the practice name"), h("input", { name: "doctor", autocomplete: "off", autocapitalize: "words", value: d.name || "" })),
     h("label", {}, "Practice Name", h("input", { name: "practice", autocomplete: "off", autocapitalize: "words", value: d.practice || "" })),
     offices,
     h("button", { type: "button", onclick: () => offices.append(officeFields({}, 1)) }, "Add another office for this doctor"),
     h("button", { class: "main" }, "Save doctor"));
   return [
     back("#/doctors", "Doctors"),
-    h("h1", {}, d.id ? d.name : "Add Doctor"),
+    h("h1", {}, d.id ? titleOf(d) : "Add Doctor"),
     d.id && h("a", { class: "btn", href: mapSearch(d), target: "_blank", rel: "noopener" }, "Look for offices on the map"),
     form,
     d.id && h("button", {
       class: "stop", type: "button",
-      onclick: () => { if (confirm(`Remove ${d.name}? Visits you already scheduled stay.`) && attempt(() => { store.remove(id); return true; })) go("#/doctors"); },
+      onclick: () => { if (confirm(`Remove ${titleOf(d)}? Visits you already scheduled stay.`) && attempt(() => { store.remove(id); return true; })) go("#/doctors"); },
     }, "Remove this doctor"),
   ];
 }
@@ -730,7 +739,7 @@ function editing([a, b, c, d, e]) {
   const visitId = a === "cancel" ? b : a === "schedule" ? (b === "doctor" ? e : b === "offices" ? d : "") : "";
   const r = visitId ? store.get(visitId)
     : a === "doctor" && b !== "new" ? store.get(b) : a === "schedules" && b && b !== "new" ? store.schedules().find((s) => s.id === b) : null;
-  return r ? { id: r.id, label: r.kind === "visit" ? `the ${r.doctorName} visit` : r.name } : null;
+  return r ? { id: r.id, label: r.kind === "visit" ? `the ${r.doctorName} visit` : titleOf(r) } : null;
 }
 const gateName = (by) => by || "Someone else";
 

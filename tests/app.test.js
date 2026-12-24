@@ -281,6 +281,7 @@ test("lab offices are offered once, and join a lab someone already typed in", ()
   assert.equal(joined.specialty, "Blood work");
   assert.equal(joined.offices.length, 5);
   assert.equal(joined.offices[0].id, "o");
+  assert.equal(labsToAdd(BUS.id, [{ ...typed, name: "", practice: "Quest Diagnostics" }]).id, "x");
 });
 test("the practice name goes into the calendar event when there is one", () => {
   const v = { id: "v", doctorName: "Dr. A", specialty: "Eyes", date: "2027-01-04", time: "09:00", address: "1 A St" };

@@ -43,7 +43,7 @@ export function createStore(storage) {
   const list = (kind) => Object.values(records).filter((r) => r.kind === kind && !r.deleted);
 
   return {
-    doctors: () => list("doctor").sort((a, b) => a.specialty.localeCompare(b.specialty) || a.name.localeCompare(b.name)),
+    doctors: () => list("doctor").sort((a, b) => a.specialty.localeCompare(b.specialty) || (a.name || a.practice || "").localeCompare(b.name || b.practice || "")),
     visits: () => list("visit").sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)),
     get: (id) => (records[id] && !records[id].deleted ? records[id] : undefined),
     settings: () => ({ visitMinutes: 60, ...records.settings }),
