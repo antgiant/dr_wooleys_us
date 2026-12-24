@@ -177,7 +177,7 @@ const riderField = () => h("label", {}, "Name and apartment for ride requests", 
 const saveSettings = (change) => store.put({ ...store.settings(), id: "settings", kind: "settings", ...change });
 
 const SHORTCUT = "dr.shortcut"; // which shortcut this person says is on this phone
-const SHORTCUT_ADDED = `${CONFIG.shortcutName}, added`;
+const SHORTCUT_ADDED = `${CONFIG.shortcutName}, asks for a calendar`; // change this when everyone needs to add it again
 const hasShortcut = () => localStorage.getItem(SHORTCUT) === SHORTCUT_ADDED;
 /**
  * An app opened from the Home Screen shows a shortcut file as text and has no way to download it, so that has to happen

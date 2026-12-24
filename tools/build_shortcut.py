@@ -6,6 +6,8 @@ The app passes JSON: action ("set" or "remove"), code, and for "set" also title,
 Every event the shortcut adds has the visit's code in its notes. Both actions first remove the event with that code, so
 "set" also replaces an event when a visit changes. Each event found is checked for the code a second time before it is
 removed, so that a search that matched too much could not take anything else with it. The iPhone also asks first.
+
+Adding the shortcut asks which calendar visits go to. Calendars differ from phone to phone, so it cannot be set here.
 """
 import plistlib, sys
 
@@ -57,6 +59,7 @@ IS, CONTAINS, HAS_VALUE = 4, 99, 100
 EVENT = {"Type": "Variable", "VariableName": "Repeat Item"}
 EVENT_NOTES = {**EVENT, "Aggrandizements": [{"Type": "WFPropertyVariableAggrandizement", "PropertyName": "Notes"}]}
 code = output(CODE, "Code")
+CALENDAR = {"Title": "Calendar", "IsAllCalendar": False}  # shown first; each person picks their own
 
 find_event = action(
     "filter.calendarevents",
@@ -93,6 +96,7 @@ actions = [
     action("detect.date", UUID=ALERT, CustomOutputName="Alert", WFInput=attachment(field("alert"))),
     action(
         "addnewevent",
+        WFCalendarDescriptor=CALENDAR,
         WFCalendarItemTitle=text(field("title")),
         WFCalendarItemDates=True,
         WFCalendarItemStartDate=text(output(START, "Start")),
@@ -111,6 +115,8 @@ actions = [
     end_if(IF_SET),
 ]
 
+add_event = next(i for i, a in enumerate(actions) if a["WFWorkflowActionIdentifier"].endswith(".addnewevent"))
+
 workflow = {
     "WFWorkflowActions": actions,
     "WFWorkflowClientVersion": "2607.1.3",
@@ -118,7 +124,10 @@ workflow = {
     "WFWorkflowMinimumClientVersionString": "900",
     "WFWorkflowHasShortcutInputVariables": True,
     "WFWorkflowIcon": {"WFWorkflowIconStartColor": 463140863, "WFWorkflowIconGlyphNumber": 59681},
-    "WFWorkflowImportQuestions": [],
+    "WFWorkflowImportQuestions": [
+        {"Category": "Parameter", "ActionIndex": add_event, "ParameterKey": "WFCalendarDescriptor",
+         "Text": "Which calendar should doctor visits go in?", "DefaultValue": CALENDAR},
+    ],
     "WFWorkflowInputContentItemClasses": ["WFStringContentItem"],
     "WFWorkflowTypes": [],
 }

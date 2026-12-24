@@ -19,6 +19,8 @@ shortcuts sign --mode anyone --input "/tmp/Schedule Doctor Visit.shortcut" --out
 
 Then set `shortcutUrl` in `js/config.js` to `shortcut/Schedule%20Doctor%20Visit.shortcut`. Also change the link in `get.html`, the page that downloads it in Safari. An iCloud link to the shortcut works too and is easier to add: put it in `shortcutUrl` instead.
 
+Adding the shortcut asks which calendar visits go to. To change it later, delete the shortcut and add it again.
+
 On the iPhone, open the app's **Settings** and tap **Get the calendar shortcut**.
 
 The app hands the shortcut JSON text; `tools/build_shortcut.py` describes it. The shortcut removes the event that has the visit's code in its notes, then adds the new one unless the visit was cancelled. After adding, it shows a note and opens the email to the front desk. If the shortcut's behaviour changes, give it a new name in `js/config.js` as well, so that a phone still holding the old one does not run it by mistake.
