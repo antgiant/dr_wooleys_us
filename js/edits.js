@@ -8,11 +8,16 @@
  *
  * Phones' clocks can disagree, so every comparison uses the times OneDrive puts on the files.
  *
+ * Someone who asked to be told leaves a second file (waiting-<device>.json) with their name and mobile number. Whoever
+ * finishes editing sees it, and can text them even if their app is closed.
+ *
  * This is a courtesy between people, not a guarantee. With no connection both can still edit, and the newest change wins.
  */
 export const STALE_MS = 150e3;
 export const TOUCH_MS = 45e3;
+export const WAIT_MS = 12 * 3600e3; // after this long, nobody is still waiting for a text
 const isEditFile = (name) => /^editing-[a-z0-9]+\.json$/.test(name);
+const isWaitFile = (name) => /^waiting-[a-z0-9]+\.json$/.test(name);
 
 /**
  * files(): the shared folder ({ list, read, write }), or null when nothing is shared.
@@ -20,6 +25,7 @@ const isEditFile = (name) => /^editing-[a-z0-9]+\.json$/.test(name);
  */
 export function createEdits({ files, sync, deviceId, name, clock = () => Date.now() }) {
   const mine = `editing-${deviceId()}.json`;
+  const myWait = `waiting-${deviceId()}.json`;
   let held = null; // { id, since, touched }
 
   /** Writes this phone's file and returns OneDrive's time for it. */
@@ -34,6 +40,18 @@ export function createEdits({ files, sync, deviceId, name, clock = () => Date.no
       if (e?.id === id) return { name: e.name || "", since: e.since || file.modified, file: file.name };
     }
     return null;
+  }
+
+  /** Who asked to be told when `id` is free: [{ name, phone }]. `now` is OneDrive's current time. */
+  async function waitingFor(f, id, now) {
+    const found = [];
+    for (const file of await f.list()) {
+      if (!isWaitFile(file.name) || file.name === myWait || now - file.modified > WAIT_MS) continue;
+      let w;
+      try { w = JSON.parse(await f.read(file)); } catch (err) { if (err.auth) throw err; continue; }
+      if (w?.id === id) found.push({ name: String(w.name || ""), phone: String(w.phone || "").replace(/[^\d+]/g, "") });
+    }
+    return found;
   }
 
   async function claim(id) {
@@ -74,14 +92,21 @@ export function createEdits({ files, sync, deviceId, name, clock = () => Date.no
       } catch { /* try again next time */ }
       return true;
     },
-    /** Sends the changes first, so that whoever is waiting gets them. */
+    /** Sends the changes first, so that whoever is waiting gets them. Resolves to the people who asked to be told. */
     async stop() {
-      if (!held) return;
+      if (!held) return [];
+      const { id } = held;
       held = null;
       try {
         await sync();
-        if (!held && files()) await put(files(), { id: "" });
-      } catch { /* the file goes stale by itself */ }
+        const f = files();
+        if (held || !f) return [];
+        return await waitingFor(f, id, await put(f, { id: "" }));
+      } catch { return []; } // the file goes stale by itself
+    },
+    /** Leaves word that this person wants to know when `id` is free. An empty `id` takes it back. */
+    async wait(id, phone = "") {
+      try { await files()?.write(myWait, JSON.stringify(id ? { id, name: name(), phone } : { id: "" })); } catch { /* the app still tells them while it is open */ }
     },
     /** True once nobody else is editing `id`; brings in their changes. */
     async isFree(id) {

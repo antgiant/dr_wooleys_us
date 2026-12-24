@@ -101,9 +101,10 @@ legend { float: left; width: 100%; font-size: 1.15rem; font-weight: 700; padding
 
 #bar:not(:empty) {
   position: sticky; top: 0; z-index: 2; background: var(--bus); color: var(--bus-ink); text-align: center; font-size: 1.15rem; font-weight: 650;
-  padding: calc(.6rem + env(safe-area-inset-top)) 1rem .6rem; display: grid; grid-template-columns: 1fr 1fr; gap: .2rem .7rem;
+  padding: calc(.6rem + env(safe-area-inset-top)) 1rem .6rem;
 }
-#bar p { grid-column: 1 / -1; } #bar button { color: var(--bus-ink); background: #fff8; border-color: var(--bus-ink); }
+#bar div { display: grid; grid-template-columns: 1fr 1fr; gap: .2rem .7rem; }
+#bar p { grid-column: 1 / -1; } #bar button, #bar .btn { color: var(--bus-ink); background: #fff8; border-color: var(--bus-ink); }
 
 #tabs {
   position: fixed; inset: auto 0 0; display: flex; background: var(--card); border-top: 1px solid var(--line);

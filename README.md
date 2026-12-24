@@ -9,7 +9,7 @@ A phone app (PWA) at https://dr.wooleys.us for scheduling doctor visits around a
 
 ## Where the information is kept
 
-On the device, in the browser's own storage. It can also be shared through a OneDrive folder: one person starts the list and shares the folder, the other joins with their own OneDrive account. Changes merge record by record, and an open app checks for new ones every minute. When one person has a doctor, visit or schedule open for editing, the other is told, and can ask to hear when it is free. There is no server and nothing personal is in this repository.
+On the device, in the browser's own storage. It can also be shared through a OneDrive folder: one person starts the list and shares the folder, the other joins with their own OneDrive account. Changes merge record by record, and an open app checks for new ones every minute. When one person has a doctor, visit or schedule open for editing, the other is told, and can ask to hear when it is free. Whoever finishes then gets a button that opens Messages with the text written. There is no server and nothing personal is in this repository.
 
 ## Rules it follows
 

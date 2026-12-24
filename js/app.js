@@ -11,6 +11,8 @@ const store = createStore(localStorage);
 const cloud = createCloud(store, () => { if (["", "settings"].includes(route()[0])) refresh(); });
 const calendar = createCalendarLog(localStorage);
 const NAME = "dr.name"; // this person's name, shown to the other one while editing
+const PHONE = "dr.phone"; // this person's mobile number, given to the other one only when asking to be told
+const WAITING = "dr.waiting";
 const edits = createEdits({ files: cloud.files, sync: cloud.sync, deviceId: store.deviceId, name: () => localStorage.getItem(NAME) || "" });
 /** The bus schedule in use. */
 const bus = () => store.schedule();
@@ -535,6 +537,7 @@ function settings() {
           h("p", { role: "status" }, CLOUD_STATUS[cloud.status()] || ""),
           h("label", {}, "Your name", h("small", {}, "Shown to the other person while you edit"),
             h("input", { autocomplete: "off", autocapitalize: "words", maxlength: 30, value: localStorage.getItem(NAME) || "", onchange: (e) => attempt(() => localStorage.setItem(NAME, e.target.value.trim())) })),
+          phoneField(),
           cloud.status() === "signin" && h("button", { class: "main", type: "button", onclick: leave(cloud.signInAgain) }, "Sign in again"),
           folder.mine && h("p", {}, "To invite someone: open the folder, tap Share, enter the email of their OneDrive account and allow editing. Copy the link and send it to them. They paste it here in their own app."),
           folder.mine && h("a", { class: "btn", href: folder.url, target: "_blank", rel: "noopener" }, "Open the folder in OneDrive"),
@@ -678,17 +681,31 @@ function editing([a, b, c, d, e]) {
 const gateName = (by) => by || "Someone else";
 
 let gate = null; // { id, label, state: "checking" | "open" | "busy", by }: whether this phone may edit what is on screen
-let waiting = null; // { id, label, by, hash }: what this person asked to be told about
+/** What this person asked to be told about: { id, label, by, hash }. Kept on the phone, so closing the app does not lose it. */
+let waiting = null;
+try { waiting = JSON.parse(localStorage.getItem(WAITING)); } catch { /* start with nothing */ }
+function setWaiting(w) {
+  if (!w && !waiting) return;
+  waiting = w;
+  try { if (w) localStorage.setItem(WAITING, JSON.stringify(w)); else localStorage.removeItem(WAITING); } catch { /* storage is full; it still works until the app closes */ }
+  edits.wait(w?.id, localStorage.getItem(PHONE) || "");
+}
+const phoneField = () => h("label", {}, "Your mobile number", h("small", {}, "So the other person can text you when they're done"),
+  h("input", { type: "tel", autocomplete: "tel", maxlength: 25, value: localStorage.getItem(PHONE) || "", onchange: (e) => { attempt(() => { localStorage.setItem(PHONE, e.target.value.trim()); return true; }); if (waiting) setWaiting(waiting); } }));
+
+let holdingLabel = ""; // what this phone is editing, in words
 
 /** Returns a page to show instead of the editor, or null once it is fine to edit. */
 function holdEditor(target) {
   if (gate?.id !== target.id) {
     const mine = (gate = { ...target, state: "checking" });
-    const leaving = edits.holding() ? edits.stop() : Promise.resolve();
+    const leaving = edits.holding() ? finish() : Promise.resolve();
     leaving.then(() => (gate === mine ? edits.start(target.id) : null)).then((r) => {
-      if (gate !== mine) { if (r?.ok) letGo(); return; }
+      if (gate !== mine) { if (r?.ok) { holdingLabel = target.label; letGo(); } return; }
+      if (r.ok) holdingLabel = target.label;
       gate.state = r.ok ? "open" : "busy";
       gate.by = r.by;
+      if (r.ok && waiting?.id === target.id) setWaiting(null);
       render();
     });
   }
@@ -698,24 +715,35 @@ function holdEditor(target) {
   return [
     h("h1", {}, `${gateName(gate.by)} is editing ${gate.label} right now`),
     asked
-      ? h("p", { class: "ready", role: "status" }, "We'll tell you when it's ready. Keep this app open.")
-      : h("button", { class: "main", type: "button", onclick: () => { waiting = { ...gate, hash: location.hash }; checkWaiting(); render(true); } }, "Tell me when they're done"),
+      ? [h("p", { class: "ready", role: "status" }, "We'll tell you here when it's ready."), phoneField()]
+      : h("button", { class: "main", type: "button", onclick: () => { setWaiting({ id: gate.id, label: gate.label, by: gate.by, hash: location.hash }); checkWaiting(); render(true); } }, "Tell me when they're done"),
     h("button", { type: "button", onclick: () => history.back() }, "Go back"),
   ];
 }
+/** Gives up this phone's turn, then offers to text anyone who asked to be told. */
+async function finish() {
+  const label = holdingLabel;
+  for (const w of await edits.stop()) showText(w, label);
+}
 function letGo() {
   gate = null;
-  if (edits.holding()) edits.stop();
+  if (edits.holding()) finish();
 }
 
 const bar = document.getElementById("bar");
-/** The message that something is ready to edit. It stays on every page until it is answered. */
-function showReady(w) {
-  const close = () => bar.replaceChildren();
-  bar.replaceChildren(h("p", {}, `${gateName(w.by)} is done. You can edit ${w.label} now.`),
-    h("button", { type: "button", onclick: () => { close(); gate = null; if (location.hash === w.hash) render(); else go(w.hash); } }, "Edit now"),
-    h("button", { type: "button", onclick: close }, "Not now"));
+/** A message that stays on every page until it is answered. `buttons` gets a function that closes it. */
+function notice(text, buttons) {
+  const box = h("div", {}, h("p", {}, text));
+  box.append(...buttons(() => box.remove()));
+  bar.append(box);
 }
+const showReady = (w) => notice(`${gateName(w.by)} is done. You can edit ${w.label} now.`, (close) => [
+  h("button", { type: "button", onclick: () => { close(); gate = null; if (location.hash === w.hash) render(); else go(w.hash); } }, "Edit now"),
+  h("button", { type: "button", onclick: close }, "Not now")]);
+/** Opens Messages with the text written. Nothing goes out until the person taps Send there. */
+const showText = (w, label) => notice(`${gateName(w.name)} is waiting to edit ${label}.`, (close) => [
+  h("a", { class: "btn", href: `sms:${w.phone}?&body=${encodeURIComponent(`I'm done with ${label} in Doctor Visits. You can edit it now.`)}`, onclick: () => setTimeout(close) }, "Text them I'm done"),
+  h("button", { type: "button", onclick: close }, "Not now")]);
 let asking = false;
 async function checkWaiting() {
   if (!waiting || asking || document.hidden) return;
@@ -723,7 +751,7 @@ async function checkWaiting() {
   const w = waiting;
   const free = await edits.isFree(w.id);
   asking = false;
-  if (free && waiting === w) { waiting = null; showReady(w); }
+  if (free && waiting === w) { setWaiting(null); showReady(w); }
 }
 
 function render(stay = false) {

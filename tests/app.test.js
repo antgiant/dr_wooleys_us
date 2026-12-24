@@ -237,3 +237,14 @@ test("special hours end by themselves, and can mean no rides", () => {
   assert.deepEqual(timesOn(bus, "2027-01-13", "Longwood", now), []);
   assert.ok(timesOn(bus, "2027-01-18", "Longwood", now).length);
 });
+test("whoever finishes learns who asked to be told, and how to text them", async () => {
+  const f = sharedFolder(), a = editor(f, "a"), b = editor(f, "b");
+  await a.start("doc");
+  await b.wait("doc", "(407) 555-0100");
+  assert.deepEqual(await a.stop(), [{ name: "B", phone: "4075550100" }]);
+  await a.start("other");
+  assert.deepEqual(await a.stop(), [], "only for what they asked about");
+  await b.wait("");
+  await a.start("doc");
+  assert.deepEqual(await a.stop(), []);
+});
