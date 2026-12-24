@@ -18,7 +18,7 @@ On the device, in the browser's own storage. It can also be shared through a One
 - Riders are ready an hour before the appointment.
 - The app warns about holidays, because printed schedules do not mention them.
 
-Schedules are edited in the app, under **Settings > Change or Add a Schedule**: change the hours, enter special or new hours ahead of time, or add a schedule for another place and switch to it. They are kept and shared with everything else. The one the app starts with (effective 7/30/2026) is in [`js/schedule.js`](js/schedule.js).
+Schedules are edited in the app, under **Settings > Change Bus Schedule**: change the hours, enter special or new hours ahead of time, or add a schedule for another place and switch to it. They are kept and shared with everything else. The one the app starts with (effective 7/30/2026) is in [`js/schedule.js`](js/schedule.js).
 
 ## Working on it
 

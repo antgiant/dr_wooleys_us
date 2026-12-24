@@ -888,6 +888,28 @@ function doctorPage(id) {
     }, "Remove This Doctor"),
   ];
 }
+/** Everything about one facility: its front desk and its bus schedule. */
+function facilitySection(s) {
+  const isCurrent = s.id === bus().id;
+  const desk = store.frontDesk(s.id);
+  return [
+    h("h2", {}, s.name),
+    h("section", { class: "card" },
+      store.schedules().length > 1 && checkRow("facility", isCurrent, isCurrent ? "Current facility" : "Use this facility", () => { attempt(() => useSchedule(s.id)); render(true); }),
+      saveForm(`desk-${s.id}`, [
+        h("label", {}, "Front desk phone", h("input", { name: "desk", type: "tel", autocomplete: "off", value: desk.phone })),
+        h("label", {}, "Front desk email", h("input", { name: "email", type: "email", autocomplete: "off", value: desk.email })),
+        isCurrent && riderField(),
+      ], (f) => {
+        saveFrontDesk(s.id, { phone: f.desk.value.trim(), email: f.email.value.trim() });
+        if (isCurrent) saveSettings({ rider: f.rider.value.trim() });
+      }),
+      h("h3", {}, "Bus schedule"),
+      h("details", {}, h("summary", { class: "back" }, "See Days and Times"),
+        areasOf(s).map((a) => h("p", {}, h("b", {}, a), rideGroups(versionOn(s, toYmd(new Date())), a).map((g) => [h("br"), `${and(g.days.map((d) => `${d}s`))}, ${g.hours}`])))),
+      h("a", { class: "btn", href: "#/schedules" }, "Change Bus Schedule")),
+  ];
+}
 
 // ---- Settings ----
 
@@ -919,19 +941,14 @@ function settings() {
   return [
     h("h1", {}, "Settings"),
     message && h("p", { class: "note", role: "status" }, message),
-    h("section", { class: "card" },
-      saveForm("desk", [
-        phoneDeskField(),
-        emailField(),
-        riderField(),
-        h("label", {}, "How long visits last on the calendar", h("select", { name: "minutes" },
-          [[30, "30 minutes"], [60, "1 hour"], [90, "1 and a half hours"], [120, "2 hours"]].map(([n, t]) => h("option", { value: n, selected: n === s.visitMinutes }, t)))),
-      ], (f) => {
-        saveFrontDesk(bus().id, { phone: f.desk.value.trim(), email: f.email.value.trim() });
-        saveSettings({ rider: f.rider.value.trim(), visitMinutes: Number(f.minutes.value) });
-      })),
+    facilitySection(bus()),
+    store.schedules().filter((x) => x.id !== bus().id).map(facilitySection),
+    h("a", { class: "btn", href: "#/schedules/new" }, "Add Another Facility"),
     h("h2", {}, "Apple Calendar"),
     h("section", { class: "card" },
+      saveForm("minutes", [h("label", {}, "How long visits last on the calendar", h("select", { name: "minutes" },
+        [[30, "30 minutes"], [60, "1 hour"], [90, "1 and a half hours"], [120, "2 hours"]].map(([n, t]) => h("option", { value: n, selected: n === s.visitMinutes }, t))))],
+      (f) => saveSettings({ visitMinutes: Number(f.minutes.value) })),
       CONFIG.shortcutUrl
         ? [!hasShortcut() && h("p", {}, oldShortcut() ? "The calendar shortcut has a fix. Please update it on this iPhone." : "Do this once on each iPhone. The first time you use it, tap Allow."),
           shortcutButton(),
@@ -960,12 +977,6 @@ function settings() {
               h("button", { class: "main", type: "button", onclick: leave(() => cloud.connect(link.value)) }, "Join the List"))]],
       h("button", { type: "button", onclick: () => download(`doctor-visits-${toYmd(new Date())}.json`, "application/json", exportText(store)) }, "Save a Copy to a File"),
       h("button", { type: "button", onclick: () => file.click() }, "Load a Copy from a File"), file),
-    h("h2", {}, "Bus schedule"),
-    h("section", { class: "card" },
-      h("p", { class: "when" }, bus().name),
-      h("p", { class: "ready" }, "✓ Current schedule"),
-      h("a", { class: "btn", href: "#/schedules" }, "Change or Add a Schedule"),
-      areasOf(bus()).map((a) => h("p", {}, h("b", {}, a), rideGroups(versionOn(bus(), toYmd(new Date())), a).map((g) => [h("br"), `${and(g.days.map((d) => `${d}s`))}, ${g.hours}`])))),
     h("p", { class: "soft" }, `Version ${CONFIG.version}`),
   ];
 }
