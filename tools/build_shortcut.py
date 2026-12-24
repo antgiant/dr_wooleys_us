@@ -67,6 +67,7 @@ def end_if(group):
 
 
 IS, CONTAINS, HAS_VALUE = 4, 99, 100
+IN_THE_NEXT, YEARS = 1000, 4
 EVENT = {"Type": "Variable", "VariableName": "Repeat Item"}
 EVENT_NOTES = {**EVENT, "Aggrandizements": [{"Type": "WFPropertyVariableAggrandizement", "PropertyName": "Notes"}]}
 code = output(CODE, "Code")
@@ -79,6 +80,8 @@ find_event = action(
         "Value": {
             "WFActionParameterFilterPrefix": 1,
             "WFActionParameterFilterTemplates": [
+                # Find Calendar Events always has a Start Date row, which cannot be removed. Without it nothing is found.
+                {"Property": "Start Date", "Operator": IN_THE_NEXT, "Bounded": True, "Removable": False, "Values": {"Number": "2", "Unit": YEARS}},
                 {"Property": "Notes", "Operator": CONTAINS, "Removable": True, "Values": {"String": text(code), "Unit": 4}}
             ],
             "WFContentPredicateBoundedDate": False,
