@@ -4,10 +4,10 @@
  */
 export const CONFIG = {
   /** Shown in Settings. The same number as in sw.js. */
-  version: 27,
+  version: 28,
   microsoftClientId: "fe942ed5-25c3-4ca9-aad8-e5f78f4a632e",
   /** Exact name of the shortcut on the iPhone. The app runs it by this name. */
-  shortcutName: "Doctor Visit Calendar",
+  shortcutName: "Schedule Doctor Visit",
   /** Where the iPhone gets the shortcut: a signed .shortcut file on this site, or an iCloud link. Empty = not ready yet. */
-  shortcutUrl: "shortcut/Doctor%20Visit%20Calendar.shortcut",
+  shortcutUrl: "",
 };

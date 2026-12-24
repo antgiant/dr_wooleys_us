@@ -145,6 +145,48 @@ const emailField = () => h("label", {}, `${bus().name} front desk email`, h("inp
 const riderField = () => h("label", {}, "Name and apartment for ride requests", h("input", { name: "rider", autocomplete: "off", autocapitalize: "words", value: store.settings().rider }));
 const saveSettings = (change) => store.put({ ...store.settings(), id: "settings", kind: "settings", ...change });
 
+const SHORTCUT = "dr.shortcut"; // the shortcut this phone was sent to install
+const hasShortcut = () => localStorage.getItem(SHORTCUT) === CONFIG.shortcutName;
+const shortcutButton = () => h("a", {
+  class: "btn main", href: CONFIG.shortcutUrl,
+  onclick: () => { attempt(() => { localStorage.setItem(SHORTCUT, CONFIG.shortcutName); return true; }); setTimeout(() => render(true), 800); },
+}, "Get the calendar shortcut");
+
+/**
+ * Puts a saved visit on the calendar and opens the ride request, in one go. The shortcut does both, because an iPhone
+ * does not come back to this app after running one. Neither can report back, so both count as done from here on; the
+ * visit's own page can repeat either.
+ */
+function schedule(v) {
+  const { email } = frontDesk();
+  const link = setLink(CONFIG.shortcutName, eventFor(v, bus(), store.settings().visitMinutes),
+    email && rideEmail(email, v, { rider: store.settings().rider, changed: stepsOf(v).toldBefore }));
+  calendarSent(v);
+  if (email) setStep(v, { told: stampOf(v) });
+  location.replace("#/");
+  location.href = link;
+}
+/** After a visit is saved or changed. The first time, this phone needs the shortcut and the front desk's address. */
+const afterSaving = (v) => (hasShortcut() && frontDesk().email ? schedule(v) : location.replace(`#/finish/${v.id}`));
+function finishPage(id) {
+  const v = store.get(id);
+  if (!v) return home();
+  const { email } = frontDesk();
+  return [
+    h("h1", {}, "Finish scheduling"),
+    !hasShortcut() && h("section", { class: "card" },
+      h("p", {}, "Do this once on this iPhone. Tap the button, then tap Add Shortcut, and come back here."), shortcutButton()),
+    !email && h("section", { class: "card" }, emailForm()),
+    hasShortcut() && h("button", { class: "main", type: "button", onclick: () => schedule(v) }, email ? "Finish scheduling" : "Finish without email"),
+    h("a", { class: "btn", href: `#/visit/${id}` }, "Not now"),
+  ];
+}
+const emailForm = () => saveForm("email", [emailField(), riderField()], (f) => {
+  saveFrontDesk(bus().id, { email: f.email.value.trim() });
+  saveSettings({ rider: f.rider.value.trim() });
+  setTimeout(() => render(true));
+});
+
 /** Asks for what the ride request needs, the first time. */
 function emailPage(id) {
   const v = store.get(id);
@@ -152,11 +194,7 @@ function emailPage(id) {
   return [
     back(`#/visit/${id}`),
     h("h1", {}, "Email front desk"),
-    h("section", { class: "card" }, saveForm("email", [emailField(), riderField()], (f) => {
-      saveFrontDesk(bus().id, { email: f.email.value.trim() });
-      saveSettings({ rider: f.rider.value.trim() });
-      setTimeout(() => render(true));
-    })),
+    h("section", { class: "card" }, emailForm()),
     frontDesk().email && emailButton(v, "Email front desk"),
   ];
 }
@@ -171,7 +209,8 @@ function visitCard(v) {
       !isPast(v) && h("p", { class: "ready" }, `Be downstairs by ${niceTime(toTime(readyBy(bus(), v.date, v.time)))}`),
       stranded(v) && strandedNote()),
     !isPast(v) && (!steps.added || inCalendar === "old") && calendarButton(v, inCalendar === "old" ? "Update Calendar" : "Add to Calendar"),
-    !isPast(v) && !steps.told && emailButton(v, "Email front desk"));
+    !isPast(v) && !steps.told && emailButton(v, "Email front desk"),
+    !isPast(v) && steps.added && steps.told && inCalendar !== "old" && h("p", { class: "kind" }, "✓ Scheduled"));
 }
 
 let removing = ""; // the cancelled visit whose calendar event was just sent for removal
@@ -264,8 +303,9 @@ function chooseOffice(docId, visitId) {
   const choose = (o) => {
     if (!v) return go(officeHref(d, o));
     if (!busCanMake(o.area, v)) return go(officeHref(d, o, v.id));
-    if (o.id !== current && !attempt(() => store.put({ ...v, address: o.address, phone: o.phone}))) return undefined;
-    return location.replace(`#/visit/${v.id}`);
+    if (o.id === current) return location.replace(`#/visit/${v.id}`);
+    const moved = attempt(() => store.put({ ...v, address: o.address, phone: o.phone }));
+    return moved && afterSaving(moved);
   };
   const fields = officeFields({}, 0, "New office");
   const form = h("form", {
@@ -397,7 +437,7 @@ function confirmVisit(d, o, old) {
           date: pick.day, time: pick.time,
         });
         pick = {};
-        location.replace(`#/visit/${v.id}`);
+        afterSaving(v);
       }),
     }, "Yes, save this visit"),
     h("button", { type: "button", onclick: undo }, "No, pick another time"),
@@ -632,7 +672,7 @@ function settings() {
     h("section", { class: "card" },
       CONFIG.shortcutUrl
         ? [h("p", {}, "Do this once on each iPhone. Tap the button, then tap Add Shortcut. The first time you use it, tap Allow."),
-          h("a", { class: "btn main", href: CONFIG.shortcutUrl }, "Get the calendar shortcut")]
+          shortcutButton()]
         : h("p", {}, "The calendar shortcut is not ready yet. Until it is, use “It didn't work” on a visit to add it from a calendar file.")),
     h("h2", {}, "Sharing and backup"),
     h("section", { class: "card" },
@@ -873,7 +913,7 @@ function render(stay = false) {
   if (!target && gate) letGo();
   const page = (target && holdEditor(target)) || (a === "schedule" ? (b === "kind" ? chooseDoctor(c) : b === "doctor" ? chooseTime(c, d, e) : b === "offices" ? chooseOffice(c, d) : specialties())
     : a === "visit" ? visitPage(b) : a === "doctors" ? doctors() : a === "doctor" ? doctorPage(b) : a === "settings" ? settings()
-      : a === "schedules" ? (b ? schedulePage(b, c) : schedules()) : a === "email" ? emailPage(b) : a === "cancel" ? cancelPage(b) : home());
+      : a === "schedules" ? (b ? schedulePage(b, c) : schedules()) : a === "finish" ? finishPage(b) : a === "email" ? emailPage(b) : a === "cancel" ? cancelPage(b) : home());
   view.replaceChildren(...page.flat(Infinity).filter(Boolean));
   const tab = a === "doctors" || a === "doctor" ? "#/doctors" : a === "settings" || a === "schedules" ? "#/settings" : "#/";
   document.querySelectorAll("#tabs a").forEach((el) => (el.getAttribute("href") === tab ? el.setAttribute("aria-current", "page") : el.removeAttribute("aria-current")));

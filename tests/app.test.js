@@ -45,8 +45,8 @@ test("ready time and holidays", () => {
 
 const visit = { id: "v1", date: "2027-03-15", time: "10:15", doctorName: "Dr. O'Neil & Sons", specialty: "Heart", address: "1 Main St\nLongwood, FL", phone: "407-555-0100" };
 test("shortcut link carries the event, with the right offset after the clocks change", () => {
-  const u = new URL(setLink("Doctor Visit Calendar", eventFor(visit, BUS)));
-  assert.equal(u.searchParams.get("name"), "Doctor Visit Calendar");
+  const u = new URL(setLink("Schedule Doctor Visit", eventFor(visit, BUS)));
+  assert.equal(u.searchParams.get("name"), "Schedule Doctor Visit");
   const p = JSON.parse(u.searchParams.get("text"));
   assert.equal(p.start, "2027-03-15T10:15:00-04:00");
   assert.equal(p.end, "2027-03-15T11:15:00-04:00");

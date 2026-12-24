@@ -46,10 +46,10 @@ export function rideEmail(to, visit, { rider = "", changed = false } = {}) {
 const runShortcut = (name, data) =>
   `shortcuts://run-shortcut?name=${encodeURIComponent(name)}&input=text&text=${encodeURIComponent(JSON.stringify(data))}`;
 
-/** Adds the event. If one with this visit's code is already there, the shortcut removes it first. */
-export const setLink = (name, ev) => runShortcut(name, {
+/** Adds the event. If one with this visit's code is already there, the shortcut removes it first. Then it opens `email`, if given. */
+export const setLink = (name, ev, email) => runShortcut(name, {
   action: "set", code: ev.code, title: ev.title, start: isoLocal(ev.start), end: isoLocal(ev.end), alert: isoLocal(ev.alert),
-  location: ev.location, notes: ev.notes,
+  location: ev.location, notes: ev.notes, ...(email && { email }),
 });
 export const removeLink = (name, code) => runShortcut(name, { action: "remove", code });
 

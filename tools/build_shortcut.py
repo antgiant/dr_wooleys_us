@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Writes the unsigned "Doctor Visit Calendar" shortcut. iPhones only accept it after it is signed on a Mac (see SETUP.md).
+"""Writes the unsigned "Schedule Doctor Visit" shortcut. iPhones only accept it after it is signed on a Mac (see SETUP.md).
 
 The app passes JSON: action ("set" or "remove"), code, and for "set" also title, start, end, alert, location and notes.
+"set" can also pass email, a mailto: link that opens the ride request once the event is added.
 Every event the shortcut adds has the visit's code in its notes. Both actions first remove the event with that code, so
 "set" also replaces an event when a visit changes. Each event found is checked for the code a second time before it is
 removed, so that a search that matched too much could not take anything else with it. The iPhone also asks first.
@@ -9,8 +10,8 @@ removed, so that a search that matched too much could not take anything else wit
 import plistlib, sys
 
 TOKEN = "\ufffc"  # stands for a variable inside text
-DICT, START, END, ALERT, CODE, ACTION, FOUND, IF_CODE, EACH, IF_MATCH, IF_SET = (
-    f"D0C70500-0000-4000-8000-0000000000{n:02d}" for n in range(1, 12)
+DICT, START, END, ALERT, CODE, ACTION, FOUND, IF_CODE, EACH, IF_MATCH, IF_SET, EMAIL, IF_EMAIL, URL = (
+    f"D0C70500-0000-4000-8000-0000000000{n:02d}" for n in range(1, 15)
 )
 
 
@@ -101,7 +102,12 @@ actions = [
         WFAlertTime="Custom",
         WFAlertCustomTime=text(output(ALERT, "Alert")),
     ),
-    action("notification", WFNotificationActionTitle="Added to your calendar", WFNotificationActionBody=text(field("title"))),
+    action("alert", WFAlertActionTitle="Added to your calendar", WFAlertActionMessage=text(field("title")), WFAlertActionCancelButtonShown=False),
+    action("getvalueforkey", UUID=EMAIL, CustomOutputName="Email", WFDictionaryKey="email", WFInput=attachment(output(DICT, "Dictionary"))),
+    begin_if(IF_EMAIL, output(EMAIL, "Email"), HAS_VALUE),
+    action("url", UUID=URL, WFURLActionURL=text(output(EMAIL, "Email"))),
+    action("openurl", WFInput=attachment(output(URL, "URL"))),
+    end_if(IF_EMAIL),
     end_if(IF_SET),
 ]
 
