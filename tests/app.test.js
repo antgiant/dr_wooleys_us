@@ -295,15 +295,21 @@ test("the version number is the same everywhere", async () => {
 });
 
 const { rideEmail } = await import("../js/calendar.js");
-test("the front desk email has what they need to book the ride", () => {
-  const v = { id: "v", doctorName: "Dr. A & B", specialty: "Eyes", practice: "Sample Eye Center", date: "2027-01-04", time: "10:15", address: "1 Test St\nLongwood, FL", phone: "407-555-0102" };
-  const url = new URL(rideEmail("desk@example.com", v, { rider: "Pat Sample, Apt 1" }));
-  assert.equal(url.pathname, "desk@example.com");
-  assert.equal(url.searchParams.get("subject"), "Doctor ride: Monday, January 4, 2027 at 10:15 AM");
-  assert.equal(url.searchParams.get("body"), ["Hello,", "", "Please reserve a ride to my doctor visit:", "", "Name: Pat Sample, Apt 1", "Day: Monday, January 4, 2027",
-    "Appointment time: 10:15 AM", "Doctor: Dr. A & B (Eyes)", "Practice: Sample Eye Center", "Address: 1 Test St, Longwood, FL", "Office phone: 407-555-0102", "",
-    "Please let me know that the ride is set.", "", "Thank you", "Pat Sample, Apt 1"].join("\r\n"));
-  const changed = new URL(rideEmail("desk@example.com", { ...v, practice: "" }, { changed: true }));
-  assert.match(changed.searchParams.get("subject"), /^Changed doctor ride/);
-  assert.doesNotMatch(changed.searchParams.get("body"), /Name:|Practice:|undefined|\r\n\r\n\r\n/);
+test("the front desk email lists every coming visit and puts what changed first", () => {
+  const visit = (date, time, extra) => ({ doctorName: "Dr. A & B", specialty: "Eyes", date, time, address: "1 Test St\nLongwood, FL", phone: "407-555-0102", was: null, ...extra });
+  const told = visit("2027-01-06", "09:00"); told.was = { date: told.date, time: told.time, address: told.address };
+  const moved = visit("2027-01-11", "10:15", { was: { date: "2027-01-07", time: "09:30", address: told.address } });
+  const read = (...args) => { const u = new URL(rideEmail("desk@example.com", ...args)); return { to: u.pathname, subject: u.searchParams.get("subject"), body: u.searchParams.get("body") }; };
+  const m = read([told, moved, visit("2027-01-14", "11:00", { practice: "Sample Eye Center" })], [{ doctorName: "Dr. C", was: { date: "2027-01-13", time: "13:00" } }], "Pat Sample, Apt 1");
+  assert.equal(m.to, "desk@example.com");
+  assert.equal(m.subject, "Doctor rides for Pat Sample, Apt 1: NEW Jan 14 at 11:00 AM; CHANGED Jan 11 at 10:15 AM; CANCELLED Jan 13 at 1:00 PM");
+  const order = ["*** NEW RIDE ***\r\nThursday, January 14, 2027 at 11:00 AM", "Practice: Sample Eye Center", "*** CHANGED RIDE ***\r\nNEW: Monday, January 11, 2027 at 10:15 AM\r\nOLD TIME: Thursday, January 7, 2027 at 9:30 AM\r\nDoctor: Dr. A & B (Eyes)",
+    "*** CANCELLED, NO RIDE NEEDED ***\r\nWednesday, January 13, 2027 at 1:00 PM", "--- NO CHANGE TO THESE RIDES ---\r\n\r\nWednesday, January 6, 2027 at 9:00 AM"].map((t) => m.body.indexOf(t));
+  assert.ok(order.every((n, i) => n > (order[i - 1] ?? 0)), m.body);
+  assert.doesNotMatch(m.body, /OLD ADDRESS|undefined|null/);
+  assert.match(read([{ ...told, address: "2 New St" }]).body, /OLD ADDRESS: 1 Test St, Longwood, FL/);
+  const same = read([told]);
+  assert.equal(same.subject, "Doctor rides");
+  assert.match(same.body, /Nothing has changed/);
+  assert.doesNotMatch(same.body, /\*\*\*|---/);
 });

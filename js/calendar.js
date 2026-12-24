@@ -29,17 +29,40 @@ export function eventFor(visit, bus, minutes = 60) {
   };
 }
 
-/** The email that asks the front desk for a ride. It opens in the phone's mail app, to change or send from there. */
-export function rideEmail(to, visit, { rider = "", changed = false } = {}) {
-  const day = toDate(visit.date).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
-  const subject = `${changed ? "Changed doctor ride" : "Doctor ride"}: ${day} at ${niceTime(visit.time)}`;
+const fullDay = (ymd) => toDate(ymd).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+const oneLine = (address) => address.replace(/\s*\n\s*/g, ", ");
+
+/**
+ * The email to the front desk, with every coming visit. It opens in the phone's mail app, to change or send from there.
+ * Such an email can only be plain text, so what they have to act on comes first, under headings in capitals.
+ *
+ * visits: coming visits by date, each with `was`: what the front desk was last told ({ date, time, address }), or null.
+ * cancelled: visits they were told about that are now off, as { doctorName, was }.
+ */
+export function rideEmail(to, visits, cancelled = [], rider = "") {
+  const same = (v) => v.was && v.was.date === v.date && v.was.time === v.time && v.was.address === v.address;
+  const fresh = visits.filter((v) => !v.was), changed = visits.filter((v) => v.was && !same(v)), rest = visits.filter(same);
+  const at = (v) => `${fullDay(v.date)} at ${niceTime(v.time)}`;
+  const where = (v) => [
+    `Doctor: ${v.doctorName} (${v.specialty})`, v.practice && `Practice: ${v.practice}`, `Address: ${oneLine(v.address)}`, v.phone && `Office phone: ${v.phone}`,
+  ].filter(Boolean);
+  const moved = (v) => [
+    at(v) !== at(v.was) && `OLD TIME: ${at(v.was)}`, v.address !== v.was.address && `OLD ADDRESS: ${oneLine(v.was.address)}`,
+  ].filter(Boolean);
+  const blocks = [
+    ...fresh.map((v) => ["*** NEW RIDE ***", at(v), ...where(v)]),
+    ...changed.map((v) => ["*** CHANGED RIDE ***", `NEW: ${at(v)}`, ...moved(v), ...where(v)]),
+    ...cancelled.map((c) => ["*** CANCELLED, NO RIDE NEEDED ***", at(c.was), `Doctor: ${c.doctorName}`]),
+    ...(rest.length && rest.length < visits.length + cancelled.length ? [["--- NO CHANGE TO THESE RIDES ---"]] : []),
+    ...rest.map((v) => [at(v), ...where(v)]),
+  ];
+  const news = [[fresh, "NEW"], [changed, "CHANGED"], [cancelled.map((c) => c.was), "CANCELLED"]].filter(([list]) => list.length);
+  const short = (v) => `${toDate(v.date).toLocaleDateString("en-US", { month: "short", day: "numeric" })} at ${niceTime(v.time)}`;
+  const subject = `Doctor rides${rider ? ` for ${rider}` : ""}${news.length ? `: ${news.map(([list, word]) => `${word} ${list.map(short).join(", ")}`).join("; ")}` : ""}`;
   const body = [
-    "Hello,", "",
-    changed ? "My doctor visit has changed. Please replace my earlier ride with this one:" : "Please reserve a ride to my doctor visit:", "",
-    rider ? `Name: ${rider}` : null, `Day: ${day}`, `Appointment time: ${niceTime(visit.time)}`, `Doctor: ${visit.doctorName} (${visit.specialty})`,
-    visit.practice ? `Practice: ${visit.practice}` : null, `Address: ${visit.address.replace(/\s*\n\s*/g, ", ")}`, visit.phone ? `Office phone: ${visit.phone}` : null, "",
-    "Please let me know that the ride is set.", "", "Thank you", rider || null,
-  ].filter((line) => line !== null).join("\r\n");
+    "Hello,", news.length ? "Please update my rides to the doctor. This is the full list of my coming visits." : "This is the full list of my coming doctor visits. Nothing has changed.",
+    ...blocks.map((lines) => lines.join("\r\n")), "Please let me know that the rides are set.", ["Thank you", rider].filter(Boolean).join("\r\n"),
+  ].join("\r\n\r\n");
   return `mailto:${encodeURIComponent(to).replace(/%40/g, "@")}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 
