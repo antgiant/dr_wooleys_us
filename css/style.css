@@ -116,7 +116,8 @@ fieldset .choose input:not(:checked) + .box { color: transparent; border-color: 
 .job .mark { flex: none; width: 1.9rem; height: 1.9rem; display: grid; place-items: center; border-radius: 50%; color: var(--card); font-size: 1.25rem; font-weight: 800; line-height: 1; }
 .job.yes { color: var(--done); } .job.no { color: var(--stop); }
 .job.yes .mark { background: var(--done); } .job.no .mark { background: var(--stop); }
-.toggle { padding: .5rem .8rem; text-align: left; } .toggle .job { margin: 0; } .job + .toggle { margin-top: .9rem; }
+.toggle { justify-content: flex-start; padding: .5rem .8rem; text-align: left; } .toggle .job { margin: 0; } .job + .toggle { margin-top: .9rem; }
+.toggle + .toggle { margin-top: .6rem; } .toggle + .btn { margin-top: .9rem; }
 
 #bar:not(:empty) {
   position: sticky; top: 0; z-index: 2; background: var(--bus); color: var(--bus-ink); text-align: center; font-size: 1.15rem; font-weight: 650;

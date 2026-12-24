@@ -240,7 +240,7 @@ const riderField = () => h("label", {}, "Name and apartment for ride requests", 
 const saveSettings = (change) => store.put({ ...store.settings(), id: "settings", kind: "settings", ...change });
 
 const SHORTCUT = "dr.shortcut"; // which shortcut this person says is on this phone
-const SHORTCUT_ADDED = `${CONFIG.shortcutName}, version 34`; // change this when everyone needs to add it again
+const SHORTCUT_ADDED = `${CONFIG.shortcutName}, version 47`; // change this when everyone needs to add it again
 const hasShortcut = () => localStorage.getItem(SHORTCUT) === SHORTCUT_ADDED;
 /**
  * An app opened from the Home Screen shows a shortcut file as text and has no way to download it, so that has to happen
@@ -248,7 +248,10 @@ const hasShortcut = () => localStorage.getItem(SHORTCUT) === SHORTCUT_ADDED;
  */
 const shortcutLink = (page = "get.html") => (CONFIG.shortcutUrl.startsWith("https:") ? CONFIG.shortcutUrl
   : navigator.standalone ? `x-safari-${new URL(page, location.href.split("#")[0])}` : page);
-const shortcutButton = () => h("a", { class: "btn main", href: shortcutLink() }, "Get the Calendar Shortcut");
+/** True when this phone has a shortcut from before one that everyone needs. */
+const oldShortcut = () => !hasShortcut() && !!localStorage.getItem(SHORTCUT);
+const shortcutButton = () => h("a", { class: `btn ${hasShortcut() ? "" : "main"}`, href: hasShortcut() || oldShortcut() ? shortcutLink("get.html#update") : shortcutLink() },
+  hasShortcut() || oldShortcut() ? "Update Shortcut" : "Get the Calendar Shortcut");
 
 /**
  * Puts a saved visit on the calendar and opens the ride request, in one go. The shortcut does both, because an iPhone
@@ -276,7 +279,7 @@ function finishPage(id) {
   return [
     h("h1", {}, "Finish scheduling"),
     !hasShortcut() && h("section", { class: "card" },
-      h("p", {}, "Do this once on this iPhone, then come back here."), shortcutButton()),
+      h("p", {}, `${oldShortcut() ? "The calendar shortcut has a fix. " : ""}Do this once on this iPhone, then come back here.`), shortcutButton()),
     askDesk && h("section", { class: "card" }, deskForm()),
     h("button", {
       class: "main", type: "button", onclick: () => { attempt(() => { localStorage.setItem(SHORTCUT, SHORTCUT_ADDED); if (askDesk) localStorage.setItem(NO_DESK, bus().id); return true; }); schedule(v); },
@@ -303,11 +306,28 @@ function deskPage(id) {
 
 /** Says whether a job is done in words as well as by color. */
 const jobLine = (done, yes, no) => h("p", { class: `job ${done ? "yes" : "no"}` }, h("span", { class: "mark", "aria-hidden": "true" }, done ? "✓" : "✗"), done ? yes : no);
+/** A status that a tap switches, for when someone did it another way or it did not work. */
+const toggleLine = (done, yes, no, toggle) => h("button", { class: "toggle", type: "button", "aria-pressed": String(!!done), onclick: toggle }, jobLine(done, yes, no));
+/** After a status was switched by hand, the main page does not go on asking about, or repeating, what it now says. */
+function switched(v) {
+  confirmed = null;
+  if (question?.visit === v.id && calendarDone(v) && (question.kind === "calendar" || deskDone(v))) ask(null);
+  render(true);
+}
 /** The other phone may have added the visit, and then only a change makes this phone's calendar out of date. */
-const calendarLine = (v) => jobLine(calendar.state(v) === "current" || (calendar.state(v) === "none" && stepsOf(v).added), "Calendar updated", "Calendar not updated");
+const calendarDone = (v) => calendar.state(v) === "current" || (calendar.state(v) === "none" && !!stepsOf(v).added);
+const calendarLine = (v) => toggleLine(calendarDone(v), "Calendar updated", "Calendar not updated", () => {
+  const done = !calendarDone(v);
+  attempt(() => { calendar.sent(v); if (done) calendar.confirm(v.id); return true; });
+  setStep(v, { added: done ? stampOf(v) : "" });
+  switched(v);
+});
 const deskDone = (v) => (atHome(v) ? !rideToCancel(v) : stepsOf(v).told);
 /** A visit at home does not concern the front desk, unless they still have a ride planned for it. */
-const deskLine = (v) => (!atHome(v) || rideToCancel(v)) && jobLine(deskDone(v), "Front desk notified", "Front desk not notified");
+const deskLine = (v) => (!atHome(v) || rideToCancel(v)) && toggleLine(deskDone(v), "Front desk notified", "Front desk not notified", () => {
+  setStep(v, atHome(v) || deskDone(v) ? { told: "", toldFor: "" } : { told: stampOf(v), toldFor: v.patient || "" });
+  switched(v);
+});
 /**
  * Whether the front desk agreed to take a visit outside the bus schedule. A tap switches it, for when they say yes, and
  * the calendar then gets the out front time.
@@ -320,8 +340,7 @@ function rideLine(v) {
     if (saved && hasShortcut()) schedule(saved, false);
     else render(true);
   };
-  return v.special && !atHome(v) && h("button", { class: "toggle", type: "button", "aria-pressed": String(hasRide(v)), onclick: toggle },
-    jobLine(hasRide(v), "Bus ride confirmed", "Bus ride not confirmed"));
+  return v.special && !atHome(v) && toggleLine(hasRide(v), "Bus ride confirmed", "Bus ride not confirmed", toggle);
 }
 const readyLine = (v) => {
   const front = outFront(v, bus());
@@ -363,8 +382,8 @@ function cancelledCard({ id, title, date, time, onCalendar, untold }) {
   return h("section", { class: "card" },
     h("p", { class: "when" }, "Cancelled visit"),
     h("p", {}, h("strong", {}, title), `${longDate(date)}, ${niceTime(time)}`),
-    untold && [jobLine(false, "", "Front desk not notified"), deskButton({ call: { cancelled: [id] } })],
-    onCalendar && [tapped ? h("p", { class: "job" }, "Is it off your calendar?") : jobLine(false, "", "Calendar not updated"), h("a", {
+    untold && [toggleLine(false, "", "Front desk not notified", () => { attempt(() => { store.remove(`steps-${id}`); return true; }); render(true); }), deskButton({ call: { cancelled: [id] } })],
+    onCalendar && [tapped ? h("p", { class: "job" }, "Is it off your calendar?") : toggleLine(false, "", "Calendar not updated", () => { attempt(() => { calendar.forget(id); return true; }); render(true); }), h("a", {
       class: `btn ${tapped ? "" : "main"}`, href: removeLink(CONFIG.shortcutName, id),
       onclick: () => setTimeout(() => { removing = id; render(true); }, 800),
     }, tapped ? "Try Again" : "Remove from Calendar"),
@@ -385,10 +404,10 @@ function home() {
     hasDoctors ? h("h1", {}, "Doctor visits") : h("h1", { class: "first" }, h("span", { class: "tag" }, "Step 1"), " Add your doctors"),
     cloud.folder() && cloud.status() === "signin" && h("a", { class: "card note", href: "#/settings" }, "Sharing is paused. Tap here to sign in again."),
     askCard(),
-    cancelledCards(),
     hasDoctors
-      ? h("a", { class: "btn main", href: "#/schedule" }, "Schedule a Visit")
+      ? h("a", { class: "btn main", href: "#/schedule" }, "New Visit")
       : h("a", { class: "btn main", href: "#/doctor/new" }, "Add Doctor"),
+    cancelledCards(),
     hasDoctors && h("h2", {}, "Coming up"),
     hasDoctors && (next.length ? next.map(visitCard) : h("p", { class: "kind" }, "No visits scheduled.")),
     past.length > 0 && h("details", {}, h("summary", { class: "back" }, `Past Visits (${past.length})`), past.map(visitCard)),
@@ -674,16 +693,14 @@ function visitPage(id) {
     !past && rideToCancel(v) && h("section", { class: "card" },
       deskLine(v),
       h("p", {}, h("b", {}, "Tell them to cancel the ride.")),
-      visitDeskButton(v),
-      h("button", { type: "button", onclick: () => { setStep(v, { told: "", toldFor: "" }); render(true); } }, "I Told Them")),
+      visitDeskButton(v)),
     !past && !atHome(v) && h("section", { class: "card" },
       deskLine(v),
       steps.toldBefore && h("p", {}, h("b", {}, "Tell them this visit changed.")),
       !steps.told && v.special && h("p", {}, "Ask if they are able to take you."),
       !steps.told && h("p", {}, `They need at least ${bus().notice} hours' notice.`),
       visitDeskButton(v, steps.told),
-      frontDesk().email && callButton(frontDesk().phone, "Call Front Desk"),
-      h("button", { type: "button", onclick: () => { setStep(v, { told: steps.told ? "" : stampOf(v), toldFor: v.patient || "" }); render(true); } }, steps.told ? "Not Yet, Undo This" : "I Told Them")),
+      frontDesk().email && callButton(frontDesk().phone, "Call Front Desk")),
     !past && v.special && !atHome(v) && h("section", { class: "card" }, rideLine(v)),
     !past && store.get(v.doctorId) && h("a", { class: "btn", href: officesHref(store.get(v.doctorId), v.id) }, "Change Office"),
     !past && changeTime && h("a", { class: "btn", href: officeHref(changeTime.d, changeTime.o, v.id) }, "Change Day or Time"),
@@ -906,11 +923,12 @@ function settings() {
         saveFrontDesk(bus().id, { phone: f.desk.value.trim(), email: f.email.value.trim() });
         saveSettings({ rider: f.rider.value.trim(), visitMinutes: Number(f.minutes.value) });
       })),
-    !hasShortcut() && h("h2", {}, "Apple Calendar"),
-    !hasShortcut() && h("section", { class: "card" },
+    h("h2", {}, "Apple Calendar"),
+    h("section", { class: "card" },
       CONFIG.shortcutUrl
-        ? [h("p", {}, "Do this once on each iPhone. The first time you use it, tap Allow."),
-          shortcutButton()]
+        ? [!hasShortcut() && h("p", {}, oldShortcut() ? "The calendar shortcut has a fix. Please update it on this iPhone." : "Do this once on each iPhone. The first time you use it, tap Allow."),
+          shortcutButton(),
+          !hasShortcut() && h("button", { type: "button", onclick: () => { attempt(() => { localStorage.setItem(SHORTCUT, SHORTCUT_ADDED); return true; }); render(true); } }, "I Added It")]
         : h("p", {}, "The calendar shortcut is not ready yet. Until it is, use “It didn't work” on a visit to add it from a calendar file.")),
     h("h2", {}, "Sharing and backup"),
     h("section", { class: "card" },
@@ -941,7 +959,6 @@ function settings() {
       h("p", { class: "ready" }, "✓ Current schedule"),
       h("a", { class: "btn", href: "#/schedules" }, "Change or Add a Schedule"),
       areasOf(bus()).map((a) => h("p", {}, h("b", {}, a), rideGroups(versionOn(bus(), toYmd(new Date())), a).map((g) => [h("br"), `${and(g.days.map((d) => `${d}s`))}, ${g.hours}`])))),
-    hasShortcut() && h("a", { class: "btn", href: shortcutLink("get.html#update") }, "Update Shortcut"),
     h("p", { class: "soft" }, `Version ${CONFIG.version}`),
   ];
 }

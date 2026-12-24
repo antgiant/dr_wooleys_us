@@ -3,7 +3,7 @@
 A phone app (PWA) at https://dr.wooleys.us for scheduling doctor visits around a bus schedule.
 
 1. Add each doctor once: specialty, name, usual office and phone, plus any other offices.
-2. Tap **Schedule a Visit**, choose the specialty, and see the days and times the bus can get to that office. **Other Day or Time** takes any other appointment, and the email then asks the front desk if they are able to accommodate it. When they say yes, tap **Bus ride not confirmed** on the visit. A visit **At Home** can also be at any day and time, and stays out of that email.
+2. Tap **New Visit**, choose the specialty, and see the days and times the bus can get to that office. **Other Day or Time** takes any other appointment, and the email then asks the front desk if they are able to accommodate it. When they say yes, tap **Bus ride not confirmed** on the visit. A visit **At Home** can also be at any day and time, and stays out of that email.
 3. Use **Change Office** when a visit is at a different location; the days and times follow the office.
 4. Save the visit, send it to Apple Calendar with one tap, and tell the front desk.
 
