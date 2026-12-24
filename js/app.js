@@ -193,9 +193,9 @@ function saidYes({ kind, visit, added, removed, told = [], cancelled = [] }) {
   confirmed = { calendar: !!(added || removed), desk: kind !== "calendar", visit };
 }
 const QUESTIONS = {
-  email: ["Did you send the email to the front desk?", "Yes, I Sent It", "Not Yet"],
-  call: ["Did you tell the front desk?", "Yes, I Told Them", "Not Yet"],
-  calendar: ["Did the visit go on your calendar?", "Yes, It Did", "No"],
+  email: ["Did you send the email to the front desk?", "Yes", "Not Yet"],
+  call: ["Did you tell the front desk?", "Yes", "Not Yet"],
+  calendar: ["Did the visit go on your calendar?", "Yes", "No"],
 };
 function askCard() {
   if (confirmed) {
