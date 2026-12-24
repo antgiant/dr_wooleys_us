@@ -124,4 +124,5 @@ legend { float: left; width: 100%; font-size: 1.15rem; font-weight: 700; padding
 #tabs a { flex: 1; min-height: 3.6rem; display: grid; place-items: center; color: var(--ink); text-decoration: none; font-size: 1.1rem; font-weight: 600; border-top: .25rem solid transparent; }
 #tabs a[aria-current] { color: var(--go); border-top-color: var(--go); }
 
+.update:not(:target) { display: none; }
 .steps { padding-left: 2.4rem; font-size: 1.15rem; } .steps li { margin: .8rem 0; }

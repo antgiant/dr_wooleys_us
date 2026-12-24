@@ -183,8 +183,8 @@ const hasShortcut = () => localStorage.getItem(SHORTCUT) === SHORTCUT_ADDED;
  * An app opened from the Home Screen shows a shortcut file as text and has no way to download it, so that has to happen
  * in Safari. An iCloud link opens the Shortcuts app from anywhere.
  */
-const shortcutLink = () => (CONFIG.shortcutUrl.startsWith("https:") ? CONFIG.shortcutUrl
-  : navigator.standalone ? `x-safari-${new URL("get.html", location.href.split("#")[0])}` : "get.html");
+const shortcutLink = (page = "get.html") => (CONFIG.shortcutUrl.startsWith("https:") ? CONFIG.shortcutUrl
+  : navigator.standalone ? `x-safari-${new URL(page, location.href.split("#")[0])}` : page);
 const shortcutButton = () => h("a", { class: "btn main", href: shortcutLink() }, "Get the Calendar Shortcut");
 
 /**
@@ -735,8 +735,8 @@ function settings() {
         saveFrontDesk(bus().id, { phone: f.desk.value.trim(), email: f.email.value.trim() });
         saveSettings({ rider: f.rider.value.trim(), visitMinutes: Number(f.minutes.value) });
       })),
-    h("h2", {}, "Apple Calendar"),
-    h("section", { class: "card" },
+    !hasShortcut() && h("h2", {}, "Apple Calendar"),
+    !hasShortcut() && h("section", { class: "card" },
       CONFIG.shortcutUrl
         ? [h("p", {}, "Do this once on each iPhone. The first time you use it, tap Allow."),
           shortcutButton()]
@@ -770,6 +770,7 @@ function settings() {
       h("p", { class: "ready" }, "✓ Current schedule"),
       h("a", { class: "btn", href: "#/schedules" }, "Change or Add a Schedule"),
       areasOf(bus()).map((a) => h("p", {}, h("b", {}, a), rideGroups(versionOn(bus(), toYmd(new Date())), a).map((g) => [h("br"), `${and(g.days.map((d) => `${d}s`))}, ${g.hours}`])))),
+    hasShortcut() && h("a", { class: "btn", href: shortcutLink("get.html#update") }, "Update Shortcut"),
     h("p", { class: "soft" }, `Version ${CONFIG.version}`),
   ];
 }
