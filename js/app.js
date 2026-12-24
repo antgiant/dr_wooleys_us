@@ -3,7 +3,7 @@ import {
   DAY_NAMES, DEFAULT_SCHEDULE, areaFromAddress, areasOf, firstRideDay, holidayOn, readyBy, ridesFor, timesOn, toDate, toTime, toYmd, versionOn,
 } from "./schedule.js";
 import { createStore, exportText, newId, parseExport } from "./store.js";
-import { createCalendarLog, eventFor, icsFor, niceTime, removeLink, setLink, rideEmail } from "./calendar.js";
+import { createCalendarLog, eventFor, icsFor, hasRide, niceTime, outFront, removeLink, rideKey, setLink, rideEmail } from "./calendar.js";
 import { createCloud } from "./cloud.js";
 import { TOUCH_MS, createEdits } from "./edits.js";
 import { labsToAdd } from "./labs.js";
@@ -251,8 +251,8 @@ const shortcutButton = () => h("a", { class: "btn main", href: shortcutLink() },
  * does not come back to this app after running one. The email opens only after the event is on the calendar, so a yes to
  * the question about the email confirms both.
  */
-function schedule(v) {
-  const { email } = frontDesk();
+function schedule(v, tellDesk = true) {
+  const email = tellDesk && frontDesk().email;
   const link = setLink(CONFIG.shortcutName, eventFor(v, bus(), store.settings().visitMinutes),
     email && deskEmail());
   attempt(() => calendar.sent(v));
@@ -301,8 +301,25 @@ const jobLine = (done, yes, no) => h("p", { class: `job ${done ? "yes" : "no"}` 
 /** The other phone may have added the visit, and then only a change makes this phone's calendar out of date. */
 const calendarLine = (v) => jobLine(calendar.state(v) === "current" || (calendar.state(v) === "none" && stepsOf(v).added), "Calendar updated", "Calendar not updated");
 const deskLine = (v) => jobLine(stepsOf(v).told, "Front desk notified", "Front desk not notified");
-const readyLine = (v) => (v.special ? h("p", { class: "kind" }, "Outside the bus schedule")
-  : h("p", { class: "ready" }, `Be downstairs by ${niceTime(toTime(readyBy(bus(), v.date, v.time)))}`));
+/**
+ * Whether the front desk agreed to take a visit outside the bus schedule. A tap switches it, for when they say yes, and
+ * the calendar then gets the out front time.
+ */
+function rideLine(v) {
+  const toggle = () => {
+    if (changedSince(v)) return;
+    const saved = attempt(() => store.put({ ...v, ride: hasRide(v) ? "" : rideKey(v) }));
+    if (saved && hasRide(saved)) setStep(saved, { told: stampOf(saved), toldFor: saved.patient || "" }); // they agreed to it, so they know
+    if (saved && hasShortcut()) schedule(saved, false);
+    else render(true);
+  };
+  return v.special && h("button", { class: "toggle", type: "button", "aria-pressed": String(hasRide(v)), onclick: toggle },
+    jobLine(hasRide(v), "Bus ride confirmed", "Bus ride not confirmed"));
+}
+const readyLine = (v) => {
+  const front = outFront(v, bus());
+  return front ? h("p", { class: "ready" }, `Be downstairs by ${niceTime(toTime(front))}`) : h("p", { class: "kind" }, "Outside the bus schedule");
+};
 
 function visitCard(v) {
   return h("section", { class: "card" },
@@ -311,7 +328,7 @@ function visitCard(v) {
       h("p", {}, h("strong", {}, v.doctorName), h("span", { class: "kind" }, v.specialty)),
       !isPast(v) && readyLine(v),
       stranded(v) && strandedNote()),
-    !isPast(v) && [calendarLine(v), deskLine(v)],
+    !isPast(v) && [calendarLine(v), deskLine(v), rideLine(v)],
     !isPast(v) && h("a", { class: "btn", href: `#/visit/${v.id}`, "aria-label": `Edit visit with ${v.doctorName}` }, "Edit"));
 }
 /** The other phone may have added it, and then this phone's own calendar has nothing to say. */
@@ -597,7 +614,7 @@ function confirmVisit(d, o, old) {
         if (patient && patient !== store.settings().patient) saveSettings({ patient });
         const v = store.put({
           id: old?.id || newId(), kind: "visit", doctorId: d.id, doctorName: titleOf(d), practice: practiceOf(d), specialty: d.specialty, address: o.address, phone: o.phone,
-          date: pick.day, time: pick.time, patient, ...(pick.special && { special: true }),
+          date: pick.day, time: pick.time, patient, ...(pick.special && { special: true, ride: old?.ride }),
         });
         pick = {};
         afterSaving(v);
@@ -644,6 +661,7 @@ function visitPage(id) {
       visitDeskButton(v, steps.told),
       frontDesk().email && callButton(frontDesk().phone, "Call Front Desk"),
       h("button", { type: "button", onclick: () => { setStep(v, { told: steps.told ? "" : stampOf(v), toldFor: v.patient || "" }); render(true); } }, steps.told ? "Not Yet, Undo This" : "I Told Them")),
+    !past && v.special && h("section", { class: "card" }, rideLine(v)),
     !past && store.get(v.doctorId) && h("a", { class: "btn", href: officesHref(store.get(v.doctorId), v.id) }, "Change Office"),
     !past && changeTime && h("a", { class: "btn", href: officeHref(changeTime.d, changeTime.o, v.id) }, "Change Day or Time"),
     !past && h("a", { class: "btn", href: `#/name/${id}` }, v.patient ? "Change Name" : "Add Name"),

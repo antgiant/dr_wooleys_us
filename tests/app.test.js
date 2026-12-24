@@ -314,7 +314,7 @@ test("the version number is the same everywhere", async () => {
   assert.match(await readFile(new URL("../sw.js", import.meta.url), "utf8"), new RegExp(`"doctor-visits-${CONFIG.version}"`));
 });
 
-const { rideEmail } = await import("../js/calendar.js");
+const { hasRide, rideEmail, rideKey } = await import("../js/calendar.js");
 test("the front desk email lists every coming visit by date, with a heading on what changed", () => {
   const visit = (date, time, extra) => ({ doctorName: "Dr. A & B", specialty: "Eyes", patient: "Pat", date, time, address: "1 Test St\nLongwood, FL", phone: "407-555-0102", was: null, ...extra });
   const asTold = (v) => ({ ...v, was: { date: v.date, time: v.time, address: v.address, patient: v.patient, special: !!v.special } });
@@ -368,6 +368,10 @@ Pat Sample, Apt 1`);
   assert.match(read([{ ...told, was: { ...told.was, patient: undefined } }]).subject, /^Doctor rides$/, "told before names were kept");
   assert.match(read([{ ...told, special: true }]).body, /TRANSPORTATION NEEDED[^]*regular ride for this visit is no longer needed/);
   assert.match(read([{ ...told, was: { ...told.was, special: true } }]).subject, /CHANGED/);
+  const riding = asTold({ ...special, ride: rideKey(special) });
+  assert.match(read([riding]).body, /Nothing has changed[^]*Special bus ride, already confirmed\./);
+  assert.equal(eventFor(riding, BUS).title, "Lee: Out Front 3:30, Dr. A & B 4:30");
+  assert.equal(hasRide({ ...riding, time: "15:00" }), false, "a ride is only good for the time it was agreed for");
   const same = read([told, asTold(special)]);
   assert.equal(same.subject, "Doctor rides");
   assert.match(same.body, /Nothing has changed[^]*outside the regular bus schedule/);
