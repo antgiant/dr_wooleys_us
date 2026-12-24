@@ -354,7 +354,7 @@ function visitPage(id) {
       h("span", { class: "num" }, inCalendar === "current" ? "✓" : "1"),
       h("div", {},
         h("h2", {}, { none: "Put it on your calendar", current: "Sent to your calendar", old: "Update your calendar" }[inCalendar]),
-        inCalendar === "old" && h("p", {}, "This visit changed. If the phone asks to remove the old one, tap Remove."),
+        inCalendar === "old" && h("p", {}, `The ${calendar.changed(v)} changed. Tap to fix your calendar.`),
         h("a", {
           class: `btn ${inCalendar === "current" ? "" : "main"}`, href: setLink(CONFIG.shortcutName, ev),
           onclick: () => setTimeout(() => { sent(); render(true); }, 800),

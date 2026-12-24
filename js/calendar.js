@@ -53,6 +53,11 @@ export function createCalendarLog(storage) {
     forget(id) { const all = read(); delete all[id]; write(all); },
     /** "none", "current", or "old" when the visit changed after it was sent. */
     state(v) { const e = read()[v.id]; return !e ? "none" : e.stamp === stamp(v) ? "current" : "old"; },
+    /** What changed since it was sent, in words. */
+    changed(v) {
+      const e = read()[v.id] || {};
+      return [e.date !== v.date && "day", e.time !== v.time && "time"].filter(Boolean).join(" and ") || "office";
+    },
     /** Upcoming events on this phone whose visit was cancelled, here or on the other phone. */
     leftovers: (exists, now = new Date()) => Object.entries(read())
       .filter(([id, e]) => !exists(id) && toDate(e.date, e.time) > now).map(([id, e]) => ({ id, ...e })),

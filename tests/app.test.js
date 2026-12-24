@@ -248,3 +248,11 @@ test("whoever finishes learns who asked to be told, and how to text them", async
   await a.start("doc");
   assert.deepEqual(await a.stop(), []);
 });
+test("the calendar step says what changed", () => {
+  const log = createCalendarLog(memory());
+  const v = { id: "v", doctorName: "Dr. A", date: "2027-01-04", time: "09:00", address: "1 A St" };
+  log.sent(v);
+  assert.equal(log.changed({ ...v, time: "10:00" }), "time");
+  assert.equal(log.changed({ ...v, date: "2027-01-06", time: "10:00" }), "day and time");
+  assert.equal(log.changed({ ...v, address: "2 B St" }), "office");
+});
