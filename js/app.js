@@ -123,7 +123,7 @@ function rideGroups(version, area) {
 function visitCard(v) {
   return h("a", { class: "card", href: `#/visit/${v.id}` },
     h("p", { class: "when" }, longDate(v.date), h("br"), niceTime(v.time)),
-    h("p", {}, v.doctorName, h("br"), h("span", { class: "soft" }, v.specialty)),
+    h("p", {}, h("strong", {}, v.doctorName), h("span", { class: "kind" }, v.specialty)),
     !isPast(v) && h("p", { class: "ready" }, `Be downstairs by ${niceTime(toTime(readyBy(bus(), v.date, v.time)))}`),
     stranded(v) && strandedNote(),
     !isPast(v) && (!(stepsOf(v).added && stepsOf(v).told) || calendar.state(v) === "old") && h("p", { class: "note" }, "This visit still has a step to finish."));
@@ -155,7 +155,7 @@ function home() {
       ? h("a", { class: "btn main", href: "#/schedule" }, "Schedule a visit")
       : h("a", { class: "btn main", href: "#/doctor/new" }, "Add Doctor"),
     hasDoctors && h("h2", {}, "Coming up"),
-    hasDoctors && (next.length ? next.map(visitCard) : h("p", { class: "soft" }, "No visits scheduled.")),
+    hasDoctors && (next.length ? next.map(visitCard) : h("p", { class: "kind" }, "No visits scheduled.")),
     past.length > 0 && h("details", {}, h("summary", { class: "back" }, `Past visits (${past.length})`), past.map(visitCard)),
   ];
 }
@@ -186,7 +186,7 @@ function specialties() {
     groups.map((g) => {
       const only = g.doctors.length === 1 && g.doctors[0];
       const href = only ? officeHref(only, only.offices[0]) : `#/schedule/kind/${encodeURIComponent(g.key)}`;
-      return h("a", { class: "card", href }, h("strong", {}, g.name), h("span", { class: "soft" }, and(g.doctors.map(titleOf))));
+      return h("a", { class: "card", href }, h("strong", {}, g.name), h("span", { class: "kind" }, and(g.doctors.map(titleOf))));
     }),
     !groups.length && h("a", { class: "btn main", href: "#/doctor/new" }, "Add Doctor"),
   ];
@@ -199,7 +199,7 @@ function chooseDoctor(key) {
     back("#/schedule"),
     h("h1", {}, "Which doctor?"),
     g.doctors.map((d) => h("a", { class: "card", href: officeHref(d, d.offices[0]) },
-      h("strong", {}, titleOf(d)), h("span", { class: "soft address" }, d.offices[0].address))),
+      h("strong", {}, titleOf(d)), h("span", { class: "address" }, d.offices[0].address))),
   ];
 }
 
@@ -342,7 +342,7 @@ function confirmVisit(d, o, old) {
     h("h1", {}, "Is this right?"),
     h("div", { class: "card" },
       h("p", { class: "when" }, longDate(pick.day), h("br"), niceTime(pick.time)),
-      h("p", {}, h("b", {}, titleOf(d)), h("br"), d.specialty, practiceOf(d) && [h("br"), practiceOf(d)]),
+      h("p", {}, h("strong", {}, titleOf(d)), h("span", { class: "kind" }, d.specialty), practiceOf(d)),
       h("p", { class: "address" }, o.address),
       h("p", { class: "ready" }, `Be downstairs by ${niceTime(toTime(readyBy(bus(), pick.day, pick.time)))}`)),
     h("button", {
@@ -421,7 +421,7 @@ function cancelPage(id) {
     h("h1", {}, "Cancel this visit?"),
     h("div", { class: "card" },
       h("p", { class: "when" }, longDate(v.date), h("br"), niceTime(v.time)),
-      h("p", {}, h("b", {}, v.doctorName), h("br"), v.specialty)),
+      h("p", {}, h("strong", {}, v.doctorName), h("span", { class: "kind" }, v.specialty))),
     h("p", {}, "Also call the doctor's office and the front desk."),
     h("button", { class: "stop", type: "button", onclick: () => { if (removeVisit(id)) location.replace("#/"); } }, "Yes, cancel it"),
     h("a", { class: "btn", href: `#/visit/${id}` }, "No, keep it"),
@@ -450,13 +450,13 @@ function doctors() {
     h("h1", {}, "My doctors"),
     h("a", { class: "btn main", href: "#/doctor/new" }, "Add Doctor"),
     list.map((d) => h("section", { class: "card", id: `doctor-${d.id}` },
-      h("strong", {}, titleOf(d)), h("span", { class: "soft" }, d.specialty),
+      h("strong", {}, titleOf(d)), h("span", { class: "kind" }, d.specialty),
       practiceOf(d) && h("p", {}, practiceOf(d)),
       d.offices.map((o, i) => h("div", { class: "place" },
         h("p", { class: "address" }, [o.address, o.phone].filter(Boolean).join("\n")),
         d.offices.length > 1 && checkRow(`usual-${d.id}`, !i, i ? "Make usual office" : "Usual office", () => makeUsual(d.id, o.id)))),
       h("a", { class: "btn", href: `#/doctor/${d.id}`, "aria-label": `Edit ${titleOf(d)}` }, "Edit"))),
-    !list.length && h("p", { class: "soft" }, "No doctors yet."),
+    !list.length && h("p", { class: "kind" }, "No doctors yet."),
     lab && h("button", { type: "button", onclick: () => { if (attempt(() => store.put(lab))) render(true); } }, "Add nearby Quest labs"),
   ];
 }
