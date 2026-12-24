@@ -130,7 +130,7 @@ function home() {
     calendar.leftovers((id) => !!store.get(id)).map(leftoverCard),
     hasDoctors
       ? h("a", { class: "btn main", href: "#/schedule" }, "Schedule a visit")
-      : h("a", { class: "btn main", href: "#/doctor/new" }, "Add a doctor"),
+      : h("a", { class: "btn main", href: "#/doctor/new" }, "Add Doctor"),
     hasDoctors && h("h2", {}, "Coming up"),
     hasDoctors && (next.length ? next.map(visitCard) : h("p", { class: "soft" }, "No visits scheduled.")),
     past.length > 0 && h("details", {}, h("summary", { class: "back" }, `Past visits (${past.length})`), past.map(visitCard)),
@@ -162,7 +162,7 @@ function specialties() {
       const href = only ? officeHref(only, only.offices[0]) : `#/schedule/kind/${encodeURIComponent(g.key)}`;
       return h("a", { class: "card", href }, h("strong", {}, g.name), h("span", { class: "soft" }, and(g.doctors.map((d) => d.name))));
     }),
-    !groups.length && h("a", { class: "btn main", href: "#/doctor/new" }, "Add a doctor"),
+    !groups.length && h("a", { class: "btn main", href: "#/doctor/new" }, "Add Doctor"),
   ];
 }
 
@@ -400,7 +400,7 @@ function doctors() {
   const list = store.doctors();
   return [
     h("h1", {}, "My doctors"),
-    h("a", { class: "btn main", href: "#/doctor/new" }, "Add a doctor"),
+    h("a", { class: "btn main", href: "#/doctor/new" }, "Add Doctor"),
     list.map((d) => h("a", { class: "card", href: `#/doctor/${d.id}` },
       h("strong", {}, d.name), h("span", { class: "soft" }, d.specialty),
       d.offices.map((o) => h("p", { class: "address" }, [o.address, o.phone].filter(Boolean).join("\n"))))),
@@ -477,7 +477,7 @@ function doctorPage(id) {
     h("button", { class: "main" }, "Save doctor"));
   return [
     back("#/doctors", "Doctors"),
-    h("h1", {}, d.id ? d.name : "Add a doctor"),
+    h("h1", {}, d.id ? d.name : "Add Doctor"),
     d.id && h("a", { class: "btn", href: mapSearch(d), target: "_blank", rel: "noopener" }, "Look for offices on the map"),
     form,
     d.id && h("button", {
