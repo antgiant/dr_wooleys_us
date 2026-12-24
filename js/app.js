@@ -74,18 +74,21 @@ const and = (list) => new Intl.ListFormat("en", { type: "conjunction" }).format(
  * The steps done for a visit are kept apart from the visit, each with the day, time and place it was done for. Ticking
  * a step can then never undo a change the other person just made, and moving a visit makes its steps due again.
  */
-const stampOf = (v) => `${v.date}|${v.time}|${v.address}`;
+const SPECIAL = "|special ride"; // ends the stamp of a visit outside the bus schedule
+const stampOf = (v) => `${v.date}|${v.time}|${v.address}${v.special ? SPECIAL : ""}`;
 const stepsOf = (v) => {
   const s = store.get(`steps-${v.id}`);
   const told = s?.told === stampOf(v) && (s.toldFor ?? (v.patient || "")) === (v.patient || "");
   return { told, toldBefore: !!s?.told && !told, added: s?.added === stampOf(v) };
 };
 const setStep = (v, change) => attempt(() => store.put({ ...store.get(`steps-${v.id}`), id: `steps-${v.id}`, kind: "steps", ...change }));
-/** What the front desk was last told about a visit: { date, time, address, patient }, or null. */
+/** What the front desk was last told about a visit: { date, time, address, patient, special }, or null. */
 function toldOf(id) {
   const steps = store.get(`steps-${id}`);
-  const [date, time, ...address] = (steps?.told || "").split("|");
-  return date ? { date, time, address: address.join("|"), patient: steps.toldFor } : null;
+  const told = steps?.told || "";
+  const special = told.endsWith(SPECIAL);
+  const [date, time, ...address] = (special ? told.slice(0, -SPECIAL.length) : told).split("|");
+  return date ? { date, time, address: address.join("|"), patient: steps.toldFor, special } : null;
 }
 /** Removes a visit. If the front desk still expects it, its steps record stays to say that it was cancelled. */
 const removeVisit = (id) => attempt(() => {
@@ -298,13 +301,15 @@ const jobLine = (done, yes, no) => h("p", { class: `job ${done ? "yes" : "no"}` 
 /** The other phone may have added the visit, and then only a change makes this phone's calendar out of date. */
 const calendarLine = (v) => jobLine(calendar.state(v) === "current" || (calendar.state(v) === "none" && stepsOf(v).added), "Calendar updated", "Calendar not updated");
 const deskLine = (v) => jobLine(stepsOf(v).told, "Front desk notified", "Front desk not notified");
+const readyLine = (v) => (v.special ? h("p", { class: "kind" }, "Outside the bus schedule")
+  : h("p", { class: "ready" }, `Be downstairs by ${niceTime(toTime(readyBy(bus(), v.date, v.time)))}`));
 
 function visitCard(v) {
   return h("section", { class: "card" },
     h("a", { class: "open", href: `#/visit/${v.id}` },
       h("p", { class: "when" }, longDate(v.date), h("br"), niceTime(v.time)),
       h("p", {}, h("strong", {}, v.doctorName), h("span", { class: "kind" }, v.specialty)),
-      !isPast(v) && h("p", { class: "ready" }, `Be downstairs by ${niceTime(toTime(readyBy(bus(), v.date, v.time)))}`),
+      !isPast(v) && readyLine(v),
       stranded(v) && strandedNote()),
     !isPast(v) && [calendarLine(v), deskLine(v)],
     !isPast(v) && h("a", { class: "btn", href: `#/visit/${v.id}`, "aria-label": `Edit visit with ${v.doctorName}` }, "Edit"));
@@ -378,7 +383,7 @@ const mapSearch = (d) => `https://maps.apple.com/search?query=${encodeURICompone
 /** True for a coming visit the bus no longer covers, because the schedule changed after it was saved. */
 const stranded = (v) => {
   const area = store.get(v.doctorId)?.offices.find((o) => o.address === v.address)?.area;
-  return !isPast(v) && !!area && area !== "none" && !busCanMake(area, v);
+  return !isPast(v) && !v.special && !!area && area !== "none" && !busCanMake(area, v);
 };
 const strandedNote = () => h("p", { class: "note" }, h("b", {}, "The bus schedule changed. "), "The bus may not go at this day and time.");
 /** True if the bus can make this day and time at an area, whatever the notice. */
@@ -424,7 +429,7 @@ function chooseOffice(docId, visitId) {
   const current = v ? d.offices.find((o) => o.address === v.address)?.id : pick.office;
   const choose = (o) => {
     if (!v) return go(officeHref(d, o));
-    if (!busCanMake(o.area, v)) return go(officeHref(d, o, v.id));
+    if (!v.special && !busCanMake(o.area, v)) return go(officeHref(d, o, v.id));
     if (o.id === current) return location.replace(`#/visit/${v.id}`);
     const moved = attempt(() => store.put({ ...v, address: o.address, phone: o.phone }));
     return moved && afterSaving(moved);
@@ -447,7 +452,7 @@ function chooseOffice(docId, visitId) {
       h("span", { class: "address" }, o.address),
       h("span", { class: `choose ${o.id === current ? "ready" : ""}` },
         h("span", { class: "box", "aria-hidden": "true" }, o.id === current ? "✓" : ""), o.id === current ? "Selected office" : "Use this office"),
-      v && o.id !== current && !busCanMake(o.area, v) && h("span", { class: "note" }, "The bus can't go there at this visit's day and time. You would pick a new time."))),
+      v && !v.special && o.id !== current && !busCanMake(o.area, v) && h("span", { class: "note" }, "The bus can't go there at this visit's day and time. You would pick a new time."))),
     h("details", {}, h("summary", { class: "back" }, "Use an Office That Isn't Listed"),
       h("p", {}, "Ask the doctor's office for the address and phone number, or look for them on the map. It is saved here for next time."),
       h("a", { class: "btn", href: mapSearch(d), target: "_blank", rel: "noopener" }, "Look on the Map"),
@@ -463,7 +468,7 @@ function chooseTime(docId, officeId, visitId) {
   const o = d?.offices.find((x) => x.id === officeId);
   if (!o || (visitId && !v)) return specialties();
   const key = `${docId}/${officeId}/${visitId}`;
-  if (pick.key !== key) pick = { key, month: (firstRideDay(bus(), o.area) || toYmd(new Date())).slice(0, 7), day: "", time: "", office: officeId };
+  if (pick.key !== key) pick = { key, month: (firstRideDay(bus(), o.area) || toYmd(new Date())).slice(0, 7), day: v?.special ? v.date : "", own: v?.special ? v.time : "", time: "", office: officeId, special: !!v?.special };
   if (pick.time) return confirmVisit(d, o, v);
 
   const head = [
@@ -474,11 +479,13 @@ function chooseTime(docId, officeId, visitId) {
     h("div", { class: "card" }, h("p", {}, h("b", {}, o === d.offices[0] ? "Usual office" : "Different office"), h("br"), practiceOf(d) && [practiceOf(d), h("br")], h("span", { class: "address" }, o.address)),
       h("a", { class: "btn", href: officesHref(d, v?.id) }, "Change Office")),
   ];
+  const special = h("button", { type: "button", onclick: () => { pick.special = true; pick.day = ""; render(); } }, "Other Day or Time");
+  if (pick.special) return [...head, ownTimeForm()];
   if (!bus().versions.some((x) => ridesFor(x, o.area).length)) {
     return [...head, h("div", { class: "card note" }, h("p", {}, "The bus schedule does not list this office's area, so there are no ride times to show."),
       h("p", {}, "Call the front desk to ask about a ride.")),
       callButton(frontDesk().phone, "Call the Front Desk"),
-      h("a", { class: "btn", href: `#/doctor/${d.id}` }, "Change the Office's Area")];
+      special, h("a", { class: "btn", href: `#/doctor/${d.id}` }, "Change the Office's Area")];
   }
   return [
     ...head,
@@ -486,7 +493,33 @@ function chooseTime(docId, officeId, visitId) {
     ridesBox(o.area),
     monthView(o.area),
     pick.day && timesView(o.area),
+    special,
   ];
+}
+
+/** Any day and time, for a visit outside the bus schedule. */
+function ownTimeForm() {
+  const form = h("form", {
+    class: "card",
+    oninput: () => { pick.day = form.day.value; pick.own = form.time.value; form.time.setCustomValidity(""); },
+    onsubmit: (e) => {
+      e.preventDefault();
+      if (toDate(form.day.value, form.time.value) < new Date()) {
+        form.time.setCustomValidity("Pick a time that has not passed.");
+        form.time.reportValidity();
+        return;
+      }
+      pick.day = form.day.value;
+      pick.time = form.time.value;
+      render();
+    },
+  },
+    h("p", { class: "when" }, "Any day or time"),
+    h("label", {}, "Day", h("input", { name: "day", type: "date", required: true, min: toYmd(new Date()), value: pick.day })),
+    h("label", {}, "Time", h("input", { name: "time", type: "time", required: true, value: pick.own || "" })),
+    h("button", { class: "main" }, "Continue"),
+    h("button", { type: "button", onclick: () => { pick.special = false; pick.day = ""; render(); } }, "Use the Bus Schedule"));
+  return form;
 }
 
 /** Bus days and hours for the month on screen. If they change during it, each set shows with its dates. */
@@ -555,7 +588,7 @@ function confirmVisit(d, o, old) {
       h("p", { class: "when" }, longDate(pick.day), h("br"), niceTime(pick.time)),
       h("p", {}, h("strong", {}, titleOf(d)), h("span", { class: "kind" }, d.specialty), practiceOf(d)),
       h("p", { class: "address" }, o.address),
-      h("p", { class: "ready" }, `Be downstairs by ${niceTime(toTime(readyBy(bus(), pick.day, pick.time)))}`)),
+      readyLine({ date: pick.day, time: pick.time, special: pick.special })),
     h("label", {}, "Who is this visit for?",
       h("input", { name: "patient", autocomplete: "off", autocapitalize: "words", value: pick.patient, oninput: (e) => { pick.patient = e.target.value; } })),
     h("button", {
@@ -564,7 +597,7 @@ function confirmVisit(d, o, old) {
         if (patient && patient !== store.settings().patient) saveSettings({ patient });
         const v = store.put({
           id: old?.id || newId(), kind: "visit", doctorId: d.id, doctorName: titleOf(d), practice: practiceOf(d), specialty: d.specialty, address: o.address, phone: o.phone,
-          date: pick.day, time: pick.time, patient,
+          date: pick.day, time: pick.time, patient, ...(pick.special && { special: true }),
         });
         pick = {};
         afterSaving(v);
@@ -592,7 +625,7 @@ function visitPage(id) {
     h("div", { class: "card" },
       h("p", { class: "when" }, longDate(v.date), h("br"), niceTime(v.time)),
       h("p", { class: "address" }, [v.practice, v.address].filter(Boolean).join("\n")),
-      !past && h("p", { class: "ready" }, `Be downstairs by ${niceTime(toTime(readyBy(bus(), v.date, v.time)))}`),
+      !past && readyLine(v),
       stranded(v) && strandedNote(),
       callButton(v.phone, "Call the Doctor's Office")),
     !past && h("section", { class: "card" },
@@ -606,6 +639,7 @@ function visitPage(id) {
     !past && h("section", { class: "card" },
       deskLine(v),
       steps.toldBefore && h("p", {}, h("b", {}, "Tell them this visit changed.")),
+      !steps.told && v.special && h("p", {}, "Ask if they are able to take you."),
       !steps.told && h("p", {}, `They need at least ${bus().notice} hours' notice.`),
       visitDeskButton(v, steps.told),
       frontDesk().email && callButton(frontDesk().phone, "Call Front Desk"),

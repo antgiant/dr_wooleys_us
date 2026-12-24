@@ -66,6 +66,9 @@ test("shortcut link carries the event, with the right offset after the clocks ch
   assert.equal(p.alert, "2027-03-15T12:15:00.000Z");
   assert.equal(p.title, "Out Front 9:15, Dr. O'Neil & Sons 10:15");
   assert.equal(eventFor({ ...visit, patient: "Pat" }, BUS).title, "Pat: Out Front 9:15, Dr. O'Neil & Sons 10:15");
+  const own = eventFor({ ...visit, patient: "Pat", special: true }, BUS);
+  assert.deepEqual([own.title, own.start.toISOString(), own.alert.toISOString()], ["Pat: Dr. O'Neil & Sons 10:15", "2027-03-15T14:15:00.000Z", "2027-03-15T13:15:00.000Z"]);
+  assert.doesNotMatch(own.notes, /bus|false/);
   assert.match(p.notes, /9:15 AM/);
   assert.equal(p.action, "set");
   assert.ok(p.notes.includes(p.code), "the shortcut finds the event by the code in its notes");
@@ -312,23 +315,61 @@ test("the version number is the same everywhere", async () => {
 });
 
 const { rideEmail } = await import("../js/calendar.js");
-test("the front desk email lists every coming visit and puts what changed first", () => {
-  const visit = (date, time, extra) => ({ doctorName: "Dr. A & B", specialty: "Eyes", date, time, address: "1 Test St\nLongwood, FL", phone: "407-555-0102", was: null, ...extra });
-  const told = visit("2027-01-06", "09:00"); told.was = { date: told.date, time: told.time, address: told.address };
-  const moved = visit("2027-01-11", "10:15", { was: { date: "2027-01-07", time: "09:30", address: told.address } });
-  const read = (...args) => { const u = new URL(rideEmail("desk@example.com", ...args)); return { to: u.pathname, subject: u.searchParams.get("subject"), body: u.searchParams.get("body") }; };
-  const m = read([told, moved, visit("2027-01-14", "11:00", { practice: "Sample Eye Center" })], [{ doctorName: "Dr. C", was: { date: "2027-01-13", time: "13:00" } }], "Pat Sample, Apt 1");
+test("the front desk email lists every coming visit by date, with a heading on what changed", () => {
+  const visit = (date, time, extra) => ({ doctorName: "Dr. A & B", specialty: "Eyes", patient: "Pat", date, time, address: "1 Test St\nLongwood, FL", phone: "407-555-0102", was: null, ...extra });
+  const asTold = (v) => ({ ...v, was: { date: v.date, time: v.time, address: v.address, patient: v.patient, special: !!v.special } });
+  const told = asTold(visit("2027-01-06", "09:00"));
+  const moved = visit("2027-01-11", "10:15", { was: { ...told.was, date: "2027-01-07", time: "09:30" } });
+  const special = visit("2027-01-12", "16:30", { patient: "Lee", special: true });
+  const read = (...args) => { const u = new URL(rideEmail("desk@example.com", ...args)); return { to: u.pathname, subject: u.searchParams.get("subject"), body: u.searchParams.get("body").replaceAll("\r\n", "\n") }; };
+  const m = read([told, visit("2027-01-14", "11:00", { patient: "Lee", practice: "Sample Eye Center" }), special, moved], [{ doctorName: "Dr. C", was: { date: "2027-01-13", time: "13:00", patient: "Pat" } }], "Pat Sample, Apt 1");
   assert.equal(m.to, "desk@example.com");
-  assert.equal(m.subject, "Doctor rides for Pat Sample, Apt 1: NEW Jan 14 at 11:00 AM; CHANGED Jan 11 at 10:15 AM; CANCELLED Jan 13 at 1:00 PM");
-  const order = ["*** NEW RIDE ***\r\nThursday, January 14, 2027 at 11:00 AM", "Practice: Sample Eye Center", "*** CHANGED RIDE ***\r\nNEW: Monday, January 11, 2027 at 10:15 AM\r\nOLD TIME: Thursday, January 7, 2027 at 9:30 AM\r\nDoctor: Dr. A & B (Eyes)",
-    "*** CANCELLED, NO RIDE NEEDED ***\r\nWednesday, January 13, 2027 at 1:00 PM", "--- NO CHANGE TO THESE RIDES ---\r\n\r\nWednesday, January 6, 2027 at 9:00 AM"].map((t) => m.body.indexOf(t));
-  assert.ok(order.every((n, i) => n > (order[i - 1] ?? 0)), m.body);
-  assert.doesNotMatch(m.body, /OLD ADDRESS|undefined|null/);
-  assert.match(read([{ ...told, address: "2 New St" }]).body, /OLD ADDRESS: 1 Test St, Longwood, FL/);
-  assert.match(read([{ ...told, patient: "Pat", was: { ...told.was, patient: "Lee" } }]).body, /CHANGED RIDE[^]*OLD NAME: Lee\r\nFor: Pat/);
-  assert.match(read([{ ...told, patient: "Pat" }]).subject, /^Doctor rides$/, "told before names were kept");
-  const same = read([told]);
+  assert.equal(m.subject, "Doctor rides for Pat Sample, Apt 1: NEW Jan 14 at 11:00 AM; CHANGED Jan 11 at 10:15 AM; TRANSPORTATION NEEDED Jan 12 at 4:30 PM; CANCELLED Jan 13 at 1:00 PM");
+  assert.equal(m.body, `Hello,
+
+These are all of our coming doctor visits, in order of date. The ones with no heading have not changed.
+
+Wednesday, January 6, 2027 at 9:00 AM
+Pat: Dr. A & B (Eyes)
+1 Test St, Longwood, FL
+Office phone: 407-555-0102
+
+*** CHANGED ***
+Monday, January 11, 2027 at 10:15 AM (was Thursday, January 7, 2027 at 9:30 AM)
+Pat: Dr. A & B (Eyes)
+1 Test St, Longwood, FL
+Office phone: 407-555-0102
+
+*** TRANSPORTATION NEEDED ***
+Tuesday, January 12, 2027 at 4:30 PM
+Lee: Dr. A & B (Eyes)
+1 Test St, Longwood, FL
+Office phone: 407-555-0102
+This couldn't be scheduled at a different time. Are you able to accommodate it?
+
+*** CANCELLED ***
+Wednesday, January 13, 2027 at 1:00 PM
+Pat: Dr. C
+No ride is needed.
+
+*** NEW ***
+Thursday, January 14, 2027 at 11:00 AM
+Lee: Dr. A & B (Eyes)
+Sample Eye Center
+1 Test St, Longwood, FL
+Office phone: 407-555-0102
+
+Please let me know that the rides are set.
+
+Thank you
+Pat Sample, Apt 1`);
+  assert.match(read([{ ...told, address: "2 New St" }]).body, /CHANGED[^]*2 New St \(was 1 Test St, Longwood, FL\)/);
+  assert.match(read([{ ...told, patient: "Lee" }]).body, /CHANGED[^]*Lee \(was Pat\): Dr\. A/);
+  assert.match(read([{ ...told, was: { ...told.was, patient: undefined } }]).subject, /^Doctor rides$/, "told before names were kept");
+  assert.match(read([{ ...told, special: true }]).body, /TRANSPORTATION NEEDED[^]*regular ride for this visit is no longer needed/);
+  assert.match(read([{ ...told, was: { ...told.was, special: true } }]).subject, /CHANGED/);
+  const same = read([told, asTold(special)]);
   assert.equal(same.subject, "Doctor rides");
-  assert.match(same.body, /Nothing has changed/);
-  assert.doesNotMatch(same.body, /\*\*\*|---/);
+  assert.match(same.body, /Nothing has changed[^]*outside the regular bus schedule/);
+  assert.doesNotMatch(same.body, /\*\*\*|accommodate|undefined|null/);
 });
