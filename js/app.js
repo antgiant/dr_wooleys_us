@@ -125,7 +125,7 @@ function home() {
   const past = visits.filter(isPast).reverse();
   const hasDoctors = store.doctors().length > 0;
   return [
-    hasDoctors ? h("h1", {}, "Doctor visits") : h("h1", { class: "first" }, "Step 1:", h("br"), "Add your doctors"),
+    hasDoctors ? h("h1", {}, "Doctor visits") : h("h1", { class: "first" }, h("span", { class: "tag" }, "Step 1"), " Add your doctors"),
     cloud.folder() && cloud.status() === "signin" && h("a", { class: "card note", href: "#/settings" }, "Sharing is paused. Tap here to sign in again."),
     calendar.leftovers((id) => !!store.get(id)).map(leftoverCard),
     hasDoctors
