@@ -972,6 +972,16 @@ async function checkWaiting() {
   if (free && waiting === w) { setWaiting(null); showReady(w); }
 }
 
+/** What would be lost by leaving this page now, asked as a question. Empty when there is nothing. */
+function unfinished() {
+  if (route()[0] === "cancel") return "This visit is not cancelled yet. Leave it on the list?";
+  if (pick.time) return "This visit is not saved yet. Leave without saving it?";
+  return view.querySelector("form.unsaved") ? "Your changes are not saved yet. Leave without saving them?" : "";
+}
+const doneButton = () => h("button", {
+  class: "done", type: "button", onclick: () => { const ask = unfinished(); if (!ask || confirm(ask)) go("#/"); },
+}, "Done");
+
 function render(stay = false) {
   const at = route();
   const [a = "", b = "", c = "", d = "", e = ""] = at;
@@ -982,7 +992,7 @@ function render(stay = false) {
   const page = (target && holdEditor(target)) || (a === "schedule" ? (b === "kind" ? chooseDoctor(c) : b === "doctor" ? chooseTime(c, d, e) : b === "offices" ? chooseOffice(c, d) : specialties())
     : a === "visit" ? visitPage(b) : a === "doctors" ? (b ? doctorDetails(b) : doctors()) : a === "doctor" ? doctorPage(b) : a === "settings" ? settings()
       : a === "schedules" ? (b ? schedulePage(b, c) : schedules()) : a === "finish" ? finishPage(b) : a === "desk" ? deskPage(b) : a === "cancel" ? cancelPage(b) : home());
-  view.replaceChildren(...page.flat(Infinity).filter(Boolean));
+  view.replaceChildren(...page.flat(Infinity).filter(Boolean), ...(a ? [doneButton()] : []));
   const tab = a === "doctors" || a === "doctor" ? "#/doctors" : a === "settings" || a === "schedules" ? "#/settings" : "#/";
   document.querySelectorAll("#tabs a").forEach((el) => (el.getAttribute("href") === tab ? el.setAttribute("aria-current", "page") : el.removeAttribute("aria-current")));
   if (!stay) { window.scrollTo(0, 0); view.focus({ preventScroll: true }); }
@@ -990,6 +1000,10 @@ function render(stay = false) {
 
 /** Redraws without throwing away anything being typed. */
 const refresh = () => { if (!view.querySelector("form.unsaved") && route()[0] !== "doctor" && !(route()[0] === "schedules" && route()[1]) && route()[1] !== "offices" && !view.contains(document.activeElement?.closest("input, select, textarea"))) render(true); };
+
+const unsaved = (e) => e.target.closest("form")?.classList.add("unsaved");
+view.addEventListener("input", unsaved);
+view.addEventListener("click", (e) => { if (e.target.closest("form button[type=button]")) unsaved(e); }, true); // adds, moves or removes a part of the form
 
 message = await cloud.finishSignIn();
 addEventListener("hashchange", () => render());

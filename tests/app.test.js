@@ -48,11 +48,11 @@ test("shortcut link carries the event, with the right offset after the clocks ch
   const u = new URL(setLink("Schedule Doctor Visit", eventFor(visit, BUS)));
   assert.equal(u.searchParams.get("name"), "Schedule Doctor Visit");
   const p = JSON.parse(u.searchParams.get("text"));
-  assert.equal(p.start, "2027-03-15T14:15:00.000Z");
+  assert.equal(p.start, "2027-03-15T13:15:00.000Z");
   assert.equal(p.end, "2027-03-15T15:15:00.000Z");
   assert.equal(p.alert, "2027-03-15T12:15:00.000Z");
-  assert.equal(p.title, "Dr. O'Neil & Sons (Heart)");
-  assert.equal(eventFor({ ...visit, patient: "Pat" }, BUS).title, "Pat: Dr. O'Neil & Sons (Heart)");
+  assert.equal(p.title, "Out Front 9:15, Dr. O'Neil & Sons 10:15");
+  assert.equal(eventFor({ ...visit, patient: "Pat" }, BUS).title, "Pat: Out Front 9:15, Dr. O'Neil & Sons 10:15");
   assert.match(p.notes, /9:15 AM/);
   assert.equal(p.action, "set");
   assert.ok(p.notes.includes(p.code), "the shortcut finds the event by the code in its notes");
@@ -60,7 +60,7 @@ test("shortcut link carries the event, with the right offset after the clocks ch
 });
 test("calendar file is well formed", () => {
   const ics = icsFor(visit, eventFor(visit, BUS));
-  assert.match(ics, /DTSTART:20270315T141500Z/);
+  assert.match(ics, /DTSTART:20270315T131500Z/);
   assert.match(ics, /LOCATION:1 Main St\\nLongwood\\, FL/);
   assert.ok(ics.split("\r\n").every((l) => Buffer.byteLength(l) <= 75));
 });
@@ -286,8 +286,8 @@ test("lab offices are offered once, and join a lab someone already typed in", ()
 });
 test("the practice name goes into the calendar event when there is one", () => {
   const v = { id: "v", doctorName: "Dr. A", specialty: "Eyes", date: "2027-01-04", time: "09:00", address: "1 A St" };
-  assert.match(eventFor({ ...v, practice: "Sample Eye Center" }, BUS).notes, /^Sample Eye Center\nBe downstairs/);
-  assert.match(eventFor(v, BUS).notes, /^Be downstairs/);
+  assert.match(eventFor({ ...v, practice: "Sample Eye Center" }, BUS).notes, /\nSample Eye Center\n/);
+  assert.match(eventFor(v, BUS).notes, /^Be out front/);
 });
 test("the version number is the same everywhere", async () => {
   const { readFile } = await import("node:fs/promises");

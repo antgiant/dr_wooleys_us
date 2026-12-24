@@ -34,6 +34,7 @@ p { margin: .5rem 0; }
 .btn.main, button.main { background: var(--go); color: var(--go-ink); }
 .btn.call { flex-direction: column; line-height: 1.25; } .btn .number { font-weight: 400; }
 .btn.stop, button.stop { color: var(--stop); border-color: var(--stop); }
+button.done { min-height: 4.2rem; margin-top: 1.6rem; font-size: 1.5rem; font-weight: 750; color: var(--card); background: var(--ink); border-color: var(--ink); }
 button:disabled { opacity: .55; }
 :focus-visible { outline: 3px solid var(--bus); outline-offset: 2px; box-shadow: 0 0 0 2px var(--ink); }
 main:focus-visible { outline: none; box-shadow: none; }

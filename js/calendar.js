@@ -6,17 +6,19 @@ export const niceTime = (t) => {
   return `${h % 12 || 12}:${t.slice(3, 5)} ${h < 12 ? "AM" : "PM"}`;
 };
 
+/** The event starts when to be out front for the bus, so the title gives both times: that one, then the appointment's. */
 export function eventFor(visit, bus, minutes = 60) {
-  const start = toDate(visit.date, visit.time);
+  const visitStart = toDate(visit.date, visit.time);
   const ready = readyBy(bus, visit.date, visit.time);
+  const clock = (t) => niceTime(t).slice(0, -3);
   return {
     code: visit.id,
-    title: `${visit.patient ? `${visit.patient}: ` : ""}${visit.doctorName} (${visit.specialty})`,
-    start,
-    end: new Date(start.getTime() + minutes * 60e3),
+    title: `${visit.patient ? `${visit.patient}: ` : ""}Out Front ${clock(toTime(ready))}, ${visit.doctorName} ${clock(visit.time)}`,
+    start: ready,
+    end: new Date(visitStart.getTime() + minutes * 60e3),
     alert: new Date(ready.getTime() - 60 * 60e3),
     location: visit.address,
-    notes: [visit.practice, `Be downstairs for the bus by ${niceTime(toTime(ready))}.`, visit.phone && `Office phone: ${visit.phone}`, `Visit code: ${visit.id}`].filter(Boolean).join("\n"),
+    notes: [`Be out front for the bus by ${niceTime(toTime(ready))}.`, `Appointment at ${niceTime(visit.time)}.`, visit.specialty, visit.practice, visit.phone && `Office phone: ${visit.phone}`, `Visit code: ${visit.id}`].filter(Boolean).join("\n"),
   };
 }
 
