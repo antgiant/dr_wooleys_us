@@ -25,7 +25,7 @@ export function eventFor(visit, bus, minutes = 60) {
     end: new Date(start.getTime() + minutes * 60e3),
     alert: new Date(ready.getTime() - 60 * 60e3),
     location: visit.address,
-    notes: [`Be downstairs for the bus by ${niceTime(toTime(ready))}.`, visit.phone && `Office phone: ${visit.phone}`, `Visit code: ${visit.id}`].filter(Boolean).join("\n"),
+    notes: [visit.practice, `Be downstairs for the bus by ${niceTime(toTime(ready))}.`, visit.phone && `Office phone: ${visit.phone}`, `Visit code: ${visit.id}`].filter(Boolean).join("\n"),
   };
 }
 

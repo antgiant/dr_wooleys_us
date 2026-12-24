@@ -1,8 +1,8 @@
 // Keeps the app working without internet. Only this site's own files are cached, never anyone's data.
-const CACHE = "doctor-visits-19";
+const CACHE = "doctor-visits-20";
 const FILES = [
   "./", "css/style.css", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png", "icons/apple-touch-icon.png",
-  "js/app.js", "js/config.js", "js/schedule.js", "js/store.js", "js/calendar.js", "js/cloud.js", "js/edits.js",
+  "js/app.js", "js/config.js", "js/schedule.js", "js/store.js", "js/calendar.js", "js/cloud.js", "js/edits.js", "js/labs.js",
 ];
 
 self.addEventListener("install", (e) => {

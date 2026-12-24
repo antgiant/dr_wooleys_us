@@ -256,3 +256,34 @@ test("the calendar step says what changed", () => {
   assert.equal(log.changed({ ...v, date: "2027-01-06", time: "10:00" }), "day and time");
   assert.equal(log.changed({ ...v, address: "2 B St" }), "office");
 });
+
+const { LABS, labsToAdd } = await import("../js/labs.js");
+test("each schedule has its own front desk number", () => {
+  const s = createStore(memory());
+  s.put({ id: "settings", kind: "settings", frontDesk: "407-555-0100" }); // saved by an older copy of the app
+  assert.equal(s.frontDesk(BUS.id), "407-555-0100");
+  assert.equal(s.frontDesk("other"), "");
+  s.put({ id: "desk-other", kind: "desk", phone: "407-555-0199" });
+  s.put({ id: `desk-${BUS.id}`, kind: "desk", phone: "" });
+  assert.equal(s.frontDesk("other"), "407-555-0199");
+  assert.equal(s.frontDesk(BUS.id), "", "clearing it does not bring the old one back");
+});
+test("lab offices are offered once, and join a lab someone already typed in", () => {
+  const { offices } = LABS[BUS.id];
+  assert.ok(offices.every((o) => o.area === "none" || areasOf(BUS).includes(o.area)));
+  assert.equal(labsToAdd("other", []), null);
+  const added = labsToAdd(BUS.id, []);
+  assert.equal(added.offices.length, 5);
+  assert.equal(labsToAdd(BUS.id, [{ ...added, offices: added.offices.slice(1) }]), null);
+  const typed = { id: "x", kind: "doctor", name: "Quest", specialty: "Blood work", offices: [{ id: "o", address: "Orienta", phone: "(407) 265-2712" }] };
+  const joined = labsToAdd(BUS.id, [typed]);
+  assert.equal(joined.id, "x");
+  assert.equal(joined.specialty, "Blood work");
+  assert.equal(joined.offices.length, 5);
+  assert.equal(joined.offices[0].id, "o");
+});
+test("the practice name goes into the calendar event when there is one", () => {
+  const v = { id: "v", doctorName: "Dr. A", specialty: "Eyes", date: "2027-01-04", time: "09:00", address: "1 A St" };
+  assert.match(eventFor({ ...v, practice: "Sample Eye Center" }, BUS).notes, /^Sample Eye Center\nBe downstairs/);
+  assert.match(eventFor(v, BUS).notes, /^Be downstairs/);
+});
