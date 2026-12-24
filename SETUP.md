@@ -21,7 +21,7 @@ Then set `shortcutUrl` in `js/config.js` to `shortcut/Schedule%20Doctor%20Visit.
 
 Adding the shortcut asks which calendar visits go to. To change it later, delete the shortcut and add it again.
 
-On the iPhone, open the app's **Settings** and tap **Get the calendar shortcut**.
+On the iPhone, open the app's **Settings** and tap **Get the Calendar Shortcut**.
 
 The app hands the shortcut JSON text; `tools/build_shortcut.py` describes it. The shortcut removes the event that has the visit's code in its notes, then adds the new one unless the visit was cancelled. After adding, it shows a note and opens the email to the front desk. If the shortcut's behaviour changes, give it a new name in `js/config.js` as well, so that a phone still holding the old one does not run it by mistake.
 
@@ -37,9 +37,9 @@ Sharing stays hidden until `microsoftClientId` is set in `js/config.js`. The cli
 
 Then, in the app:
 
-1. The first person opens **Settings**, taps **Start a shared list** and signs in to their OneDrive. The app makes a `Doctor Visits` folder there.
-2. They tap **Open the folder in OneDrive**, share it with the other person's Microsoft account with editing allowed, and send the link.
-3. On the other phone, in **Settings > Join a list someone shared**, paste the link and sign in with that person's own account.
+1. The first person opens **Settings**, taps **Start a Shared List** and signs in to their OneDrive. The app makes a `Doctor Visits` folder there.
+2. They tap **Open the Folder in OneDrive**, share it with the other person's Microsoft account with editing allowed, and send the link.
+3. On the other phone, in **Settings > Join a List Someone Shared**, paste the link and sign in with that person's own account.
 
 The person who starts the list grants access to their own files (`Files.ReadWrite`). The person who joins must grant `Files.ReadWrite.All`, because Microsoft has no narrower permission for a folder someone else shared. The app only ever opens the `Doctor Visits` folder.
 

@@ -166,9 +166,9 @@ function deskButton({ again = false, told, next = "" }) {
   const button = (href, label, done) => h("a", {
     class: `btn ${again ? "" : "main"}`, href, onclick: done && (() => setTimeout(() => { done(); if (route()[0] === "desk") location.replace("#/"); else render(true); }, 800)),
   }, label);
-  if (email) return button(deskEmail(), again ? "Send to front desk again" : "Email front desk", deskEmailed);
-  if (phone) return button(telLink(phone), again ? "Call front desk again" : "Call front desk", told);
-  return button(`#/desk/${next}`, "Contact front desk");
+  if (email) return button(deskEmail(), again ? "Send to Front Desk Again" : "Email Front Desk", deskEmailed);
+  if (phone) return button(telLink(phone), again ? "Call Front Desk Again" : "Call Front Desk", told);
+  return button(`#/desk/${next}`, "Contact Front Desk");
 }
 const visitDeskButton = (v, again) => deskButton({ again, next: v.id, told: () => setStep(v, { told: stampOf(v) }) });
 const phoneDeskField = () => h("label", {}, `${bus().name} front desk phone`, h("input", { name: "desk", type: "tel", autocomplete: "off", value: frontDesk().phone }));
@@ -185,7 +185,7 @@ const hasShortcut = () => localStorage.getItem(SHORTCUT) === SHORTCUT_ADDED;
  */
 const shortcutLink = () => (CONFIG.shortcutUrl.startsWith("https:") ? CONFIG.shortcutUrl
   : navigator.standalone ? `x-safari-${new URL("get.html", location.href.split("#")[0])}` : "get.html");
-const shortcutButton = () => h("a", { class: "btn main", href: shortcutLink() }, "Get the calendar shortcut");
+const shortcutButton = () => h("a", { class: "btn main", href: shortcutLink() }, "Get the Calendar Shortcut");
 
 /**
  * Puts a saved visit on the calendar and opens the ride request, in one go. The shortcut does both, because an iPhone
@@ -214,8 +214,8 @@ function finishPage(id) {
     !hasDesk() && h("section", { class: "card" }, deskForm()),
     h("button", {
       class: "main", type: "button", onclick: () => { attempt(() => { localStorage.setItem(SHORTCUT, SHORTCUT_ADDED); return true; }); schedule(v); },
-    }, `${hasShortcut() ? "Finish" : "I added it. Finish"} ${hasDesk() ? "scheduling" : "without the front desk"}`),
-    h("a", { class: "btn", href: `#/visit/${id}` }, "Not now"),
+    }, `${hasShortcut() ? "Finish" : "I Added It. Finish"} ${hasDesk() ? "Scheduling" : "Without the Front Desk"}`),
+    h("a", { class: "btn", href: `#/visit/${id}` }, "Not Now"),
   ];
 }
 const deskForm = () => saveForm("desk", [emailField(), phoneDeskField(), riderField()], (f) => {
@@ -251,7 +251,7 @@ function visitCard(v) {
 /** The other phone may have added it, and then this phone's own calendar has nothing to say. */
 function calendarLabel(v) {
   if (calendar.state(v) === "old") return ["Update Calendar"];
-  return stepsOf(v).added ? ["Add to Calendar again", ""] : ["Add to Calendar"];
+  return stepsOf(v).added ? ["Add to Calendar Again", ""] : ["Add to Calendar"];
 }
 
 let removing = ""; // the cancelled visit whose calendar event was just sent for removal
@@ -265,8 +265,8 @@ function cancelledCard({ id, title, date, time, onCalendar, untold }) {
     onCalendar && [h("a", {
       class: `btn ${tapped ? "" : "main"}`, href: removeLink(CONFIG.shortcutName, id),
       onclick: () => setTimeout(() => { removing = id; render(true); }, 800),
-    }, tapped ? "Try again" : "Remove from Calendar"),
-    h("button", { class: tapped ? "main" : "", type: "button", onclick: () => { attempt(() => calendar.forget(id)); removing = ""; render(true); } }, "It's off my calendar")]);
+    }, tapped ? "Try Again" : "Remove from Calendar"),
+    h("button", { class: tapped ? "main" : "", type: "button", onclick: () => { attempt(() => calendar.forget(id)); removing = ""; render(true); } }, "It's Off My Calendar")]);
 }
 function cancelledCards() {
   const cards = new Map(calendar.leftovers((id) => !!store.get(id)).map((e) => [e.id, { ...e, onCalendar: true }]));
@@ -284,11 +284,11 @@ function home() {
     cloud.folder() && cloud.status() === "signin" && h("a", { class: "card note", href: "#/settings" }, "Sharing is paused. Tap here to sign in again."),
     cancelledCards(),
     hasDoctors
-      ? h("a", { class: "btn main", href: "#/schedule" }, "Schedule a visit")
+      ? h("a", { class: "btn main", href: "#/schedule" }, "Schedule a Visit")
       : h("a", { class: "btn main", href: "#/doctor/new" }, "Add Doctor"),
     hasDoctors && h("h2", {}, "Coming up"),
     hasDoctors && (next.length ? next.map(visitCard) : h("p", { class: "kind" }, "No visits scheduled.")),
-    past.length > 0 && h("details", {}, h("summary", { class: "back" }, `Past visits (${past.length})`), past.map(visitCard)),
+    past.length > 0 && h("details", {}, h("summary", { class: "back" }, `Past Visits (${past.length})`), past.map(visitCard)),
   ];
 }
 
@@ -364,7 +364,7 @@ function chooseOffice(docId, visitId) {
       const o = readOffice(fields);
       if (attempt(() => store.put({ ...store.get(d.id), offices: [...store.get(d.id).offices, o] }))) choose(o);
     },
-  }, fields, h("button", { class: "main" }, "Save and use this office"));
+  }, fields, h("button", { class: "main" }, "Save and Use This Office"));
   return [
     back(v ? `#/visit/${v.id}` : officeHref(d, d.offices.find((o) => o.id === current) || d.offices[0])),
     h("h1", {}, `Which ${titleOf(d)} office?`),
@@ -374,9 +374,9 @@ function chooseOffice(docId, visitId) {
       h("span", { class: `choose ${o.id === current ? "ready" : ""}` },
         h("span", { class: "box", "aria-hidden": "true" }, o.id === current ? "✓" : ""), o.id === current ? "Selected office" : "Use this office"),
       v && o.id !== current && !busCanMake(o.area, v) && h("span", { class: "note" }, "The bus can't go there at this visit's day and time. You would pick a new time."))),
-    h("details", {}, h("summary", { class: "back" }, "Use an office that isn't listed"),
+    h("details", {}, h("summary", { class: "back" }, "Use an Office That Isn't Listed"),
       h("p", {}, "Ask the doctor's office for the address and phone number, or look for them on the map. It is saved here for next time."),
-      h("a", { class: "btn", href: mapSearch(d), target: "_blank", rel: "noopener" }, "Look on the map"),
+      h("a", { class: "btn", href: mapSearch(d), target: "_blank", rel: "noopener" }, "Look on the Map"),
       form),
   ];
 }
@@ -398,13 +398,13 @@ function chooseTime(docId, officeId, visitId) {
     h("p", { class: "under" }, d.specialty),
     v && h("p", { class: "note" }, `Pick a new time. Your visit stays ${longDate(v.date)} at ${niceTime(v.time)} until you save the new one.`),
     h("div", { class: "card" }, h("p", {}, h("b", {}, o === d.offices[0] ? "Usual office" : "Different office"), h("br"), practiceOf(d) && [practiceOf(d), h("br")], h("span", { class: "address" }, o.address)),
-      h("a", { class: "btn", href: officesHref(d, v?.id) }, "Change office")),
+      h("a", { class: "btn", href: officesHref(d, v?.id) }, "Change Office")),
   ];
   if (!bus().versions.some((x) => ridesFor(x, o.area).length)) {
     return [...head, h("div", { class: "card note" }, h("p", {}, "The bus schedule does not list this office's area, so there are no ride times to show."),
       h("p", {}, "Call the front desk to ask about a ride.")),
-      callButton(frontDesk().phone, "Call the front desk"),
-      h("a", { class: "btn", href: `#/doctor/${d.id}` }, "Change the office's area")];
+      callButton(frontDesk().phone, "Call the Front Desk"),
+      h("a", { class: "btn", href: `#/doctor/${d.id}` }, "Change the Office's Area")];
   }
   return [
     ...head,
@@ -487,8 +487,8 @@ function confirmVisit(d, o, old) {
         pick = {};
         afterSaving(v);
       }),
-    }, "Yes, save this visit"),
-    h("button", { type: "button", onclick: undo }, "No, pick another time"),
+    }, "Yes, Save This Visit"),
+    h("button", { type: "button", onclick: undo }, "No, Pick Another Time"),
   ];
 }
 
@@ -512,17 +512,17 @@ function visitPage(id) {
       h("p", { class: "address" }, [v.practice, v.address].filter(Boolean).join("\n")),
       !past && h("p", { class: "ready" }, `Be downstairs by ${niceTime(toTime(readyBy(bus(), v.date, v.time)))}`),
       stranded(v) && strandedNote(),
-      callButton(v.phone, "Call the doctor's office")),
+      callButton(v.phone, "Call the Doctor's Office")),
     !past && h("section", { class: `card step ${inCalendar === "current" ? "done" : ""}` },
       h("span", { class: "num" }, inCalendar === "current" ? "✓" : "1"),
       h("div", {},
         h("h2", {}, { none: "Put it on your calendar", current: "Sent to your calendar", old: "Update your calendar" }[inCalendar]),
         inCalendar === "old" && h("p", {}, `The ${calendar.changed(v)} changed. Tap to fix your calendar.`),
         calendarButton(v, ...calendarLabel(v)),
-        h("details", {}, h("summary", { class: "back" }, "It didn't work"),
+        h("details", {}, h("summary", { class: "back" }, "It Didn't Work"),
           h("p", {}, "The calendar button needs a shortcut that is added once on this phone. ", h("a", { href: "#/settings" }, "Set it up in Settings"), "."),
           h("p", {}, "Or add this visit from a calendar file:"),
-          h("button", { type: "button", onclick: () => { download("doctor-visit.ics", "text/calendar", icsFor(v, eventFor(v, bus(), store.settings().visitMinutes))); calendarSent(v); } }, "Open a calendar file")))),
+          h("button", { type: "button", onclick: () => { download("doctor-visit.ics", "text/calendar", icsFor(v, eventFor(v, bus(), store.settings().visitMinutes))); calendarSent(v); } }, "Open a Calendar File")))),
     !past && h("section", { class: `card step ${steps.told ? "done" : ""}` },
       h("span", { class: "num" }, steps.told ? "✓" : "2"),
       h("div", {},
@@ -530,15 +530,15 @@ function visitPage(id) {
         steps.toldBefore && h("p", {}, h("b", {}, "Tell them this visit changed.")),
         !steps.told && h("p", {}, `They need at least ${bus().notice} hours' notice.`),
         visitDeskButton(v, steps.told),
-        frontDesk().email && callButton(frontDesk().phone, "Call front desk"),
-        h("button", { type: "button", onclick: () => { setStep(v, { told: steps.told ? "" : stampOf(v) }); render(true); } }, steps.told ? "Not yet, undo this" : "I told them"))),
-    !past && store.get(v.doctorId) && h("a", { class: "btn", href: officesHref(store.get(v.doctorId), v.id) }, "Change office"),
-    !past && changeTime && h("a", { class: "btn", href: officeHref(changeTime.d, changeTime.o, v.id) }, "Change day or time"),
+        frontDesk().email && callButton(frontDesk().phone, "Call Front Desk"),
+        h("button", { type: "button", onclick: () => { setStep(v, { told: steps.told ? "" : stampOf(v) }); render(true); } }, steps.told ? "Not Yet, Undo This" : "I Told Them"))),
+    !past && store.get(v.doctorId) && h("a", { class: "btn", href: officesHref(store.get(v.doctorId), v.id) }, "Change Office"),
+    !past && changeTime && h("a", { class: "btn", href: officeHref(changeTime.d, changeTime.o, v.id) }, "Change Day or Time"),
     past
       ? h("button", {
         class: "stop", type: "button", onclick: () => { if (confirm("Remove this visit from the list?") && removeVisit(id)) { calendar.forget(id); location.replace("#/"); } },
-      }, "Remove from list")
-      : h("a", { class: "btn stop", href: `#/cancel/${id}` }, "Cancel this visit"),
+      }, "Remove from List")
+      : h("a", { class: "btn stop", href: `#/cancel/${id}` }, "Cancel This Visit"),
   ];
 }
 
@@ -551,8 +551,8 @@ function cancelPage(id) {
       h("p", { class: "when" }, longDate(v.date), h("br"), niceTime(v.time)),
       h("p", {}, h("strong", {}, v.doctorName), h("span", { class: "kind" }, v.specialty))),
     h("p", {}, "Also call the doctor's office."),
-    h("button", { class: "stop", type: "button", onclick: () => { if (removeVisit(id)) location.replace("#/"); } }, "Yes, cancel it"),
-    h("a", { class: "btn", href: `#/visit/${id}` }, "No, keep it"),
+    h("button", { class: "stop", type: "button", onclick: () => { if (removeVisit(id)) location.replace("#/"); } }, "Yes, Cancel It"),
+    h("a", { class: "btn", href: `#/visit/${id}` }, "No, Keep It"),
   ];
 }
 
@@ -585,7 +585,7 @@ function doctors() {
         d.offices.length > 1 && checkRow(`usual-${d.id}`, !i, i ? "Make usual office" : "Usual office", () => makeUsual(d.id, o.id)))),
       h("a", { class: "btn", href: `#/doctor/${d.id}`, "aria-label": `Edit ${titleOf(d)}` }, "Edit"))),
     !list.length && h("p", { class: "kind" }, "No doctors yet."),
-    lab && h("button", { type: "button", onclick: () => { if (attempt(() => store.put(lab))) render(true); } }, "Add nearby Quest labs"),
+    lab && h("button", { type: "button", onclick: () => { if (attempt(() => store.put(lab))) render(true); } }, "Add Nearby Quest Labs"),
   ];
 }
 
@@ -627,8 +627,8 @@ function officeFields(o, n, title = n ? "Another office" : "Usual office") {
         box.remove();
         scrollTo({ top: 0, behavior: "smooth" });
       },
-    }, "Make this the usual office"),
-    n > 0 && h("button", { type: "button", class: "stop", onclick: () => box.remove() }, "Remove this office"));
+    }, "Make This the Usual Office"),
+    n > 0 && h("button", { type: "button", class: "stop", onclick: () => box.remove() }, "Remove This Office"));
   return box;
 }
 
@@ -661,17 +661,17 @@ function doctorPage(id) {
     h("label", {}, "Doctor's name", h("small", {}, "Leave blank to use the practice name"), h("input", { name: "doctor", autocomplete: "off", autocapitalize: "words", value: d.name || "" })),
     h("label", {}, "Practice Name", h("input", { name: "practice", autocomplete: "off", autocapitalize: "words", value: d.practice || "" })),
     offices,
-    h("button", { type: "button", onclick: () => offices.append(officeFields({}, 1)) }, "Add another office for this doctor"),
-    h("button", { class: "main" }, "Save doctor"));
+    h("button", { type: "button", onclick: () => offices.append(officeFields({}, 1)) }, "Add Another Office for This Doctor"),
+    h("button", { class: "main" }, "Save Doctor"));
   return [
     back("#/doctors", "Doctors"),
     h("h1", {}, d.id ? titleOf(d) : "Add Doctor"),
-    d.id && h("a", { class: "btn", href: mapSearch(d), target: "_blank", rel: "noopener" }, "Look for offices on the map"),
+    d.id && h("a", { class: "btn", href: mapSearch(d), target: "_blank", rel: "noopener" }, "Look for Offices on the Map"),
     form,
     d.id && h("button", {
       class: "stop", type: "button",
       onclick: () => { if (confirm(`Remove ${titleOf(d)}? Visits you already scheduled stay.`) && attempt(() => { store.remove(id); return true; })) go("#/doctors"); },
-    }, "Remove this doctor"),
+    }, "Remove This Doctor"),
   ];
 }
 
@@ -732,24 +732,24 @@ function settings() {
               h("input", { name: "me", autocomplete: "off", autocapitalize: "words", maxlength: 30, value: localStorage.getItem(NAME) || "" })),
             phoneField(),
           ], (f) => { localStorage.setItem(NAME, f.me.value.trim()); savePhone(f); }),
-          cloud.status() === "signin" && h("button", { class: "main", type: "button", onclick: leave(cloud.signInAgain) }, "Sign in again"),
+          cloud.status() === "signin" && h("button", { class: "main", type: "button", onclick: leave(cloud.signInAgain) }, "Sign In Again"),
           folder.mine && h("p", {}, "To invite someone: open the folder, tap Share, enter the email of their OneDrive account and allow editing. Copy the link and send it to them. They paste it here in their own app."),
-          folder.mine && h("a", { class: "btn", href: folder.url, target: "_blank", rel: "noopener" }, "Open the folder in OneDrive"),
-          h("button", { type: "button", onclick: async () => { await cloud.disconnect(); render(true); } }, "Stop sharing on this phone")]
+          folder.mine && h("a", { class: "btn", href: folder.url, target: "_blank", rel: "noopener" }, "Open the Folder in OneDrive"),
+          h("button", { type: "button", onclick: async () => { await cloud.disconnect(); render(true); } }, "Stop Sharing on This Phone")]
         : [h("p", {}, "Everything is saved on this device only."),
           cloud.available() && [
             h("p", {}, "To share one list, one person starts it and the other joins. Each uses their own OneDrive."),
-            h("button", { type: "button", onclick: leave(() => cloud.connect()) }, "Start a shared list"),
-            h("details", {}, h("summary", { class: "back" }, "Join a list someone shared"),
+            h("button", { type: "button", onclick: leave(() => cloud.connect()) }, "Start a Shared List"),
+            h("details", {}, h("summary", { class: "back" }, "Join a List Someone Shared"),
               h("label", {}, "Paste the link they sent", link),
-              h("button", { class: "main", type: "button", onclick: leave(() => cloud.connect(link.value)) }, "Join the list"))]],
-      h("button", { type: "button", onclick: () => download(`doctor-visits-${toYmd(new Date())}.json`, "application/json", exportText(store)) }, "Save a copy to a file"),
-      h("button", { type: "button", onclick: () => file.click() }, "Load a copy from a file"), file),
+              h("button", { class: "main", type: "button", onclick: leave(() => cloud.connect(link.value)) }, "Join the List"))]],
+      h("button", { type: "button", onclick: () => download(`doctor-visits-${toYmd(new Date())}.json`, "application/json", exportText(store)) }, "Save a Copy to a File"),
+      h("button", { type: "button", onclick: () => file.click() }, "Load a Copy from a File"), file),
     h("h2", {}, "Bus schedule"),
     h("section", { class: "card" },
       h("p", { class: "when" }, bus().name),
       h("p", { class: "ready" }, "✓ Current schedule"),
-      h("a", { class: "btn", href: "#/schedules" }, "Change or add a schedule"),
+      h("a", { class: "btn", href: "#/schedules" }, "Change or Add a Schedule"),
       areasOf(bus()).map((a) => h("p", {}, h("b", {}, a), rideGroups(versionOn(bus(), toYmd(new Date())), a).map((g) => [h("br"), `${and(g.days.map((d) => `${d}s`))}, ${g.hours}`])))),
     h("p", { class: "soft" }, `Version ${CONFIG.version}`),
   ];
@@ -795,7 +795,7 @@ function rideFields(r) {
       h("label", {}, "First appointment", h("input", { type: "time", name: "first", required: true, value: r.first })),
       h("label", {}, "Last appointment", h("input", { type: "time", name: "last", required: true, value: r.last }))),
     h("label", {}, "Areas", h("small", {}, "One on each line"), h("textarea", { name: "areas", rows: Math.max(3, r.areas.length + 1), required: true, value: r.areas.join("\n") })),
-    h("button", { type: "button", class: "stop", onclick: () => box.remove() }, "Remove these rides"));
+    h("button", { type: "button", class: "stop", onclick: () => box.remove() }, "Remove These Rides"));
   return box;
 }
 
@@ -845,13 +845,13 @@ function schedulePage(id, index) {
       h("label", {}, "Hours of notice", h("input", { name: "notice", type: "number", inputmode: "numeric", min: 0, max: 336, required: true, value: s.notice })),
       h("label", {}, "Minutes to be ready before", h("input", { name: "wait", type: "number", inputmode: "numeric", min: 0, max: 240, required: true, value: s.wait }))),
     rides,
-    h("button", { type: "button", onclick: () => rides.append(rideFields({ days: [], first: "09:00", last: "15:00", areas: [] })) }, "Add more rides"),
+    h("button", { type: "button", onclick: () => rides.append(rideFields({ days: [], first: "09:00", last: "15:00", areas: [] })) }, "Add More Rides"),
     problem,
-    h("button", { class: "main" }, "Save schedule"));
+    h("button", { class: "main" }, "Save Schedule"));
   const removeVersion = !adding && special;
   const removeAll = !adding && !special && s.id !== DEFAULT_SCHEDULE.id && s.id !== bus().id;
   return [
-    back("#/schedules", "Bus schedules"),
+    back("#/schedules", "Bus Schedules"),
     h("h1", {}, isNew ? "Add a schedule" : special ? "Special hours" : s.name),
     form,
     (removeVersion || removeAll) && h("button", {
@@ -859,7 +859,7 @@ function schedulePage(id, index) {
         if (!confirm(removeVersion ? "Remove these hours?" : `Remove the ${s.name} schedule?`)) return;
         if (attempt(() => { if (removeAll) { store.remove(s.id); store.remove(`desk-${s.id}`); } else store.put({ ...s, versions: s.versions.filter((v) => v !== version) }); return true; })) go("#/schedules");
       },
-    }, removeVersion ? "Remove these hours" : "Remove this schedule"),
+    }, removeVersion ? "Remove These Hours" : "Remove This Schedule"),
   ];
 }
 
@@ -914,8 +914,8 @@ function holdEditor(target) {
     h("h1", {}, `${gateName(gate.by)} is editing ${gate.label} right now`),
     asked
       ? [h("p", { class: "ready", role: "status" }, "We'll tell you here when it's ready."), saveForm("mobile", [phoneField()], savePhone)]
-      : h("button", { class: "main", type: "button", onclick: () => { setWaiting({ id: gate.id, label: gate.label, by: gate.by, hash: location.hash }); checkWaiting(); render(true); } }, "Tell me when they're done"),
-    h("button", { type: "button", onclick: () => history.back() }, "Go back"),
+      : h("button", { class: "main", type: "button", onclick: () => { setWaiting({ id: gate.id, label: gate.label, by: gate.by, hash: location.hash }); checkWaiting(); render(true); } }, "Tell Me When They're Done"),
+    h("button", { type: "button", onclick: () => history.back() }, "Go Back"),
   ];
 }
 /** Gives up this phone's turn, then offers to text anyone who asked to be told. */
@@ -936,12 +936,12 @@ function notice(text, buttons) {
   bar.append(box);
 }
 const showReady = (w) => notice(`${gateName(w.by)} is done. You can edit ${w.label} now.`, (close) => [
-  h("button", { type: "button", onclick: () => { close(); gate = null; if (location.hash === w.hash) render(); else go(w.hash); } }, "Edit now"),
-  h("button", { type: "button", onclick: close }, "Not now")]);
+  h("button", { type: "button", onclick: () => { close(); gate = null; if (location.hash === w.hash) render(); else go(w.hash); } }, "Edit Now"),
+  h("button", { type: "button", onclick: close }, "Not Now")]);
 /** Opens Messages with the text written. Nothing goes out until the person taps Send there. */
 const showText = (w, label) => notice(`${gateName(w.name)} is waiting to edit ${label}.`, (close) => [
-  h("a", { class: "btn", href: `sms:${w.phone}?&body=${encodeURIComponent(`I'm done with ${label} in Doctor Visits. You can edit it now.`)}`, onclick: () => setTimeout(close) }, "Text them I'm done"),
-  h("button", { type: "button", onclick: close }, "Not now")]);
+  h("a", { class: "btn", href: `sms:${w.phone}?&body=${encodeURIComponent(`I'm done with ${label} in Doctor Visits. You can edit it now.`)}`, onclick: () => setTimeout(close) }, "Text Them I'm Done"),
+  h("button", { type: "button", onclick: close }, "Not Now")]);
 let asking = false;
 async function checkWaiting() {
   if (!waiting || asking || document.hidden) return;
