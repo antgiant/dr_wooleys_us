@@ -6,11 +6,14 @@ export const niceTime = (t) => {
   return `${h % 12 || 12}:${t.slice(3, 5)} ${h < 12 ? "AM" : "PM"}`;
 };
 
+/** The address of an office, and of a visit there, when the doctor or nurse comes to the person's own home. */
+export const AT_HOME = "At Home";
+export const atHome = (x) => x.address === AT_HOME;
 /** What visit.ride holds once the facility agreed to take a visit outside the bus schedule: only good for this day, time and place. */
 export const rideKey = (v) => `${v.date}|${v.time}|${v.address}`;
 export const hasRide = (v) => !v.special || v.ride === rideKey(v);
-/** When to be out front, or null when no bus is known to come. */
-export const outFront = (v, bus) => (hasRide(v) ? readyBy(bus, v.date, v.time) : null);
+/** When to be out front, or null when no bus is needed or known to come. */
+export const outFront = (v, bus) => (!atHome(v) && hasRide(v) ? readyBy(bus, v.date, v.time) : null);
 
 /**
  * The event starts when to be out front for the bus, so the title gives both times: that one, then the appointment's.
@@ -23,7 +26,7 @@ export function eventFor(visit, bus, minutes = 60) {
   const clock = (t) => niceTime(t).slice(0, -3);
   return {
     code: visit.id,
-    title: `${visit.patient ? `${visit.patient}: ` : ""}${front ? `Out Front ${clock(toTime(front))}, ` : ""}${visit.doctorName} ${clock(visit.time)}`,
+    title: `${visit.patient ? `${visit.patient}: ` : ""}${front ? `Out Front ${clock(toTime(front))}, ` : atHome(visit) ? "At Home, " : ""}${visit.doctorName} ${clock(visit.time)}`,
     start: ready,
     end: new Date(visitStart.getTime() + minutes * 60e3),
     alert: new Date(ready.getTime() - 60 * 60e3),

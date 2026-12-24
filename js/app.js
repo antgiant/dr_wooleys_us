@@ -3,7 +3,7 @@ import {
   DAY_NAMES, DEFAULT_SCHEDULE, areaFromAddress, areasOf, firstRideDay, holidayOn, readyBy, ridesFor, timesOn, toDate, toTime, toYmd, versionOn,
 } from "./schedule.js";
 import { createStore, exportText, newId, parseExport } from "./store.js";
-import { createCalendarLog, eventFor, icsFor, hasRide, niceTime, outFront, removeLink, rideKey, setLink, rideEmail } from "./calendar.js";
+import { AT_HOME, atHome, createCalendarLog, eventFor, icsFor, hasRide, niceTime, outFront, removeLink, rideKey, setLink, rideEmail } from "./calendar.js";
 import { createCloud } from "./cloud.js";
 import { TOUCH_MS, createEdits } from "./edits.js";
 import { labsToAdd } from "./labs.js";
@@ -99,8 +99,11 @@ const removeVisit = (id) => attempt(() => {
   else store.remove(`steps-${id}`);
   return true;
 });
-/** Cancelled visits the front desk has not been told about: [{ id, doctorName, was }]. */
-const untoldCancels = () => Object.values(store.all()).filter((r) => r.kind === "steps" && r.cancelled && !r.deleted)
+/** True while the front desk still expects to give a ride for a visit that is now at home. */
+const rideToCancel = (v) => { const was = atHome(v) && toldOf(v.id); return !!was && !isPast(was); };
+/** Rides the front desk still expects, for visits that were cancelled or are now at home: [{ id, doctorName, was }]. */
+const untoldCancels = () => [...cancelledVisits(), ...store.visits().filter(rideToCancel).map((v) => ({ id: v.id, doctorName: v.doctorName, was: toldOf(v.id) }))];
+const cancelledVisits = () => Object.values(store.all()).filter((r) => r.kind === "steps" && r.cancelled && !r.deleted)
   .map((r) => ({ id: r.id.slice("steps-".length), doctorName: r.cancelled, was: toldOf(r.id.slice("steps-".length)) }))
   .filter((c) => c.was && !isPast(c.was));
 const isPast = (v) => toDate(v.date, v.time).getTime() + 3600e3 * 3 < Date.now();
@@ -153,7 +156,8 @@ function calendarButton(v, label, cls = "main") {
     onclick: () => setTimeout(() => { calendar.sent(v); askAboutCalendar(v); if (route()[0]) location.replace("#/"); else render(); }, 800),
   }, label);
 }
-const coming = () => store.visits().filter((v) => !isPast(v));
+/** The coming visits away from home, which is what the front desk needs to know. */
+const coming = () => store.visits().filter((v) => !isPast(v) && !atHome(v));
 const deskEmail = () => rideEmail(frontDesk().email, coming().map((v) => ({ ...v, was: toldOf(v.id) })), untoldCancels(), store.settings().rider);
 /**
  * This app cannot see whether an event was added, an email was sent or a call was answered, so the main page asks. Until
@@ -182,7 +186,7 @@ function saidYes({ kind, visit, added, removed, told = [], cancelled = [] }) {
     attempt(() => calendar.confirm(visit));
     if (store.get(visit)) setStep({ id: visit }, { added });
   }
-  for (const id of cancelled) attempt(() => { store.remove(`steps-${id}`); return true; });
+  for (const id of cancelled) attempt(() => { if (store.get(id)) setStep({ id }, { told: "", toldFor: "" }); else store.remove(`steps-${id}`); return true; });
   // A visit cancelled since then is one the front desk now expects, so its cancellation still has to be sent.
   for (const { id, name, ...t } of told) setStep({ id }, { ...t, ...(!store.get(id) && { cancelled: name }) });
   ask(null);
@@ -198,7 +202,7 @@ function askCard() {
     const v = store.get(confirmed.visit);
     return h("section", { class: "card current", role: "status" },
       confirmed.calendar && jobLine(true, "Calendar updated"), confirmed.desk && jobLine(true, "Front desk notified"),
-      !confirmed.desk && v && !stepsOf(v).told && [deskLine(v), visitDeskButton(v)]);
+      !confirmed.desk && v && !deskDone(v) && [deskLine(v), visitDeskButton(v)]);
   }
   if (!question) return null;
   const [words, yes, no] = QUESTIONS[question.kind];
@@ -229,7 +233,7 @@ function deskButton({ again = false, call, next = "" }) {
   if (phone) return button(telLink(phone), again ? "Call Front Desk Again" : "Call Front Desk", () => ask({ kind: "call", visit: next, told: [], cancelled: [], ...call }));
   return button(`#/desk/${next}`, "Contact Front Desk");
 }
-const visitDeskButton = (v, again) => deskButton({ again, next: v.id, call: { told: [tellingOf(v)] } });
+const visitDeskButton = (v, again) => deskButton({ again, next: v.id, call: atHome(v) ? { cancelled: [v.id] } : { told: [tellingOf(v)] } });
 const phoneDeskField = () => h("label", {}, `${bus().name} front desk phone`, h("input", { name: "desk", type: "tel", autocomplete: "off", value: frontDesk().phone }));
 const emailField = () => h("label", {}, `${bus().name} front desk email`, h("input", { name: "email", type: "email", autocomplete: "off", value: frontDesk().email }));
 const riderField = () => h("label", {}, "Name and apartment for ride requests", h("input", { name: "rider", autocomplete: "off", autocapitalize: "words", value: store.settings().rider }));
@@ -252,7 +256,7 @@ const shortcutButton = () => h("a", { class: "btn main", href: shortcutLink() },
  * the question about the email confirms both.
  */
 function schedule(v, tellDesk = true) {
-  const email = tellDesk && frontDesk().email;
+  const email = tellDesk && (!atHome(v) || rideToCancel(v)) && frontDesk().email;
   const link = setLink(CONFIG.shortcutName, eventFor(v, bus(), store.settings().visitMinutes),
     email && deskEmail());
   attempt(() => calendar.sent(v));
@@ -264,18 +268,19 @@ function schedule(v, tellDesk = true) {
 const hasDesk = () => !!(frontDesk().email || frontDesk().phone);
 const NO_DESK = "dr.nodesk"; // the schedule this person chose to use without the front desk's email or phone
 /** After a visit is saved or changed. The first time, this phone needs the shortcut and a way to reach the front desk. */
-const afterSaving = (v) => (hasShortcut() && (hasDesk() || localStorage.getItem(NO_DESK) === bus().id) ? schedule(v) : location.replace(`#/finish/${v.id}`));
+const afterSaving = (v) => (hasShortcut() && (hasDesk() || atHome(v) || localStorage.getItem(NO_DESK) === bus().id) ? schedule(v) : location.replace(`#/finish/${v.id}`));
 function finishPage(id) {
   const v = store.get(id);
   if (!v) return home();
+  const askDesk = !hasDesk() && !atHome(v);
   return [
     h("h1", {}, "Finish scheduling"),
     !hasShortcut() && h("section", { class: "card" },
       h("p", {}, "Do this once on this iPhone, then come back here."), shortcutButton()),
-    !hasDesk() && h("section", { class: "card" }, deskForm()),
+    askDesk && h("section", { class: "card" }, deskForm()),
     h("button", {
-      class: "main", type: "button", onclick: () => { attempt(() => { localStorage.setItem(SHORTCUT, SHORTCUT_ADDED); if (!hasDesk()) localStorage.setItem(NO_DESK, bus().id); return true; }); schedule(v); },
-    }, `${hasShortcut() ? "Finish" : "I Added It. Finish"} ${hasDesk() ? "Scheduling" : "Without the Front Desk"}`),
+      class: "main", type: "button", onclick: () => { attempt(() => { localStorage.setItem(SHORTCUT, SHORTCUT_ADDED); if (askDesk) localStorage.setItem(NO_DESK, bus().id); return true; }); schedule(v); },
+    }, `${hasShortcut() ? "Finish" : "I Added It. Finish"} ${askDesk ? "Without the Front Desk" : "Scheduling"}`),
     h("a", { class: "btn", href: `#/visit/${id}` }, "Not Now"),
   ];
 }
@@ -300,7 +305,9 @@ function deskPage(id) {
 const jobLine = (done, yes, no) => h("p", { class: `job ${done ? "yes" : "no"}` }, h("span", { class: "mark", "aria-hidden": "true" }, done ? "✓" : "✗"), done ? yes : no);
 /** The other phone may have added the visit, and then only a change makes this phone's calendar out of date. */
 const calendarLine = (v) => jobLine(calendar.state(v) === "current" || (calendar.state(v) === "none" && stepsOf(v).added), "Calendar updated", "Calendar not updated");
-const deskLine = (v) => jobLine(stepsOf(v).told, "Front desk notified", "Front desk not notified");
+const deskDone = (v) => (atHome(v) ? !rideToCancel(v) : stepsOf(v).told);
+/** A visit at home does not concern the front desk, unless they still have a ride planned for it. */
+const deskLine = (v) => (!atHome(v) || rideToCancel(v)) && jobLine(deskDone(v), "Front desk notified", "Front desk not notified");
 /**
  * Whether the front desk agreed to take a visit outside the bus schedule. A tap switches it, for when they say yes, and
  * the calendar then gets the out front time.
@@ -313,12 +320,12 @@ function rideLine(v) {
     if (saved && hasShortcut()) schedule(saved, false);
     else render(true);
   };
-  return v.special && h("button", { class: "toggle", type: "button", "aria-pressed": String(hasRide(v)), onclick: toggle },
+  return v.special && !atHome(v) && h("button", { class: "toggle", type: "button", "aria-pressed": String(hasRide(v)), onclick: toggle },
     jobLine(hasRide(v), "Bus ride confirmed", "Bus ride not confirmed"));
 }
 const readyLine = (v) => {
   const front = outFront(v, bus());
-  return front ? h("p", { class: "ready" }, `Be downstairs by ${niceTime(toTime(front))}`) : h("p", { class: "kind" }, "Outside the bus schedule");
+  return front ? h("p", { class: "ready" }, `Be downstairs by ${niceTime(toTime(front))}`) : h("p", { class: "kind" }, atHome(v) ? AT_HOME : "Outside the bus schedule");
 };
 
 function visitCard(v) {
@@ -365,7 +372,7 @@ function cancelledCard({ id, title, date, time, onCalendar, untold }) {
 }
 function cancelledCards() {
   const cards = new Map(calendar.leftovers((id) => !!store.get(id)).map((e) => [e.id, { ...e, onCalendar: true }]));
-  for (const c of untoldCancels()) cards.set(c.id, { id: c.id, title: c.doctorName, ...c.was, ...cards.get(c.id), untold: true });
+  for (const c of cancelledVisits()) cards.set(c.id, { id: c.id, title: c.doctorName, ...c.was, ...cards.get(c.id), untold: true });
   return [...cards.values()].map(cancelledCard);
 }
 
@@ -400,7 +407,7 @@ const mapSearch = (d) => `https://maps.apple.com/search?query=${encodeURICompone
 /** True for a coming visit the bus no longer covers, because the schedule changed after it was saved. */
 const stranded = (v) => {
   const area = store.get(v.doctorId)?.offices.find((o) => o.address === v.address)?.area;
-  return !isPast(v) && !v.special && !!area && area !== "none" && !busCanMake(area, v);
+  return !isPast(v) && !v.special && !atHome(v) && !!area && area !== "none" && !busCanMake(area, v);
 };
 const strandedNote = () => h("p", { class: "note" }, h("b", {}, "The bus schedule changed. "), "The bus may not go at this day and time.");
 /** True if the bus can make this day and time at an area, whatever the notice. */
@@ -446,10 +453,16 @@ function chooseOffice(docId, visitId) {
   const current = v ? d.offices.find((o) => o.address === v.address)?.id : pick.office;
   const choose = (o) => {
     if (!v) return go(officeHref(d, o));
-    if (!v.special && !busCanMake(o.area, v)) return go(officeHref(d, o, v.id));
+    if (!v.special && !atHome(o) && !busCanMake(o.area, v)) return go(officeHref(d, o, v.id));
     if (o.id === current) return location.replace(`#/visit/${v.id}`);
-    const moved = attempt(() => store.put({ ...v, address: o.address, phone: o.phone }));
+    const moved = attempt(() => store.put({ ...v, address: o.address, phone: o.phone, ...(atHome(o) && { special: false }) }));
     return moved && afterSaving(moved);
+  };
+  const chooseHome = async () => {
+    if (await beingEdited(d)) return;
+    const now = store.get(d.id);
+    const o = now.offices.find(atHome) || { id: newId(), address: AT_HOME, area: "home", phone: now.offices[0].phone };
+    if (now.offices.includes(o) || attempt(() => store.put({ ...now, offices: [...now.offices, o] }))) choose(o);
   };
   const fields = officeFields({}, 0, "New office");
   const form = h("form", {
@@ -465,11 +478,13 @@ function chooseOffice(docId, visitId) {
     back(v ? `#/visit/${v.id}` : officeHref(d, d.offices.find((o) => o.id === current) || d.offices[0])),
     h("h1", {}, `Which ${titleOf(d)} office?`),
     d.offices.map((o, i) => h("button", { type: "button", class: "card office", "aria-pressed": String(o.id === current), onclick: () => choose(o) },
-      h("strong", {}, i ? o.area === "none" ? "Another office" : o.area : "Usual office"),
-      h("span", { class: "address" }, o.address),
+      h("strong", {}, i ? atHome(o) ? AT_HOME : o.area === "none" ? "Another office" : o.area : "Usual office"),
+      !(i && atHome(o)) && h("span", { class: "address" }, o.address),
       h("span", { class: `choose ${o.id === current ? "ready" : ""}` },
         h("span", { class: "box", "aria-hidden": "true" }, o.id === current ? "✓" : ""), o.id === current ? "Selected office" : "Use this office"),
-      v && !v.special && o.id !== current && !busCanMake(o.area, v) && h("span", { class: "note" }, "The bus can't go there at this visit's day and time. You would pick a new time."))),
+      v && !v.special && !atHome(o) && o.id !== current && !busCanMake(o.area, v) && h("span", { class: "note" }, "The bus can't go there at this visit's day and time. You would pick a new time."))),
+    !d.offices.some(atHome) && h("button", { type: "button", class: "card office", onclick: chooseHome },
+      h("strong", {}, AT_HOME), h("span", { class: "choose" }, h("span", { class: "box", "aria-hidden": "true" }), "Have this visit at home")),
     h("details", {}, h("summary", { class: "back" }, "Use an Office That Isn't Listed"),
       h("p", {}, "Ask the doctor's office for the address and phone number, or look for them on the map. It is saved here for next time."),
       h("a", { class: "btn", href: mapSearch(d), target: "_blank", rel: "noopener" }, "Look on the Map"),
@@ -485,7 +500,8 @@ function chooseTime(docId, officeId, visitId) {
   const o = d?.offices.find((x) => x.id === officeId);
   if (!o || (visitId && !v)) return specialties();
   const key = `${docId}/${officeId}/${visitId}`;
-  if (pick.key !== key) pick = { key, month: (firstRideDay(bus(), o.area) || toYmd(new Date())).slice(0, 7), day: v?.special ? v.date : "", own: v?.special ? v.time : "", time: "", office: officeId, special: !!v?.special };
+  const keep = v && (v.special || atHome(o));
+  if (pick.key !== key) pick = { key, month: (firstRideDay(bus(), o.area) || toYmd(new Date())).slice(0, 7), day: keep ? v.date : "", own: keep ? v.time : "", time: "", office: officeId, special: !!v?.special && !atHome(o) };
   if (pick.time) return confirmVisit(d, o, v);
 
   const head = [
@@ -497,7 +513,7 @@ function chooseTime(docId, officeId, visitId) {
       h("a", { class: "btn", href: officesHref(d, v?.id) }, "Change Office")),
   ];
   const special = h("button", { type: "button", onclick: () => { pick.special = true; pick.day = ""; render(); } }, "Other Day or Time");
-  if (pick.special) return [...head, ownTimeForm()];
+  if (pick.special || atHome(o)) return [...head, ownTimeForm(atHome(o))];
   if (!bus().versions.some((x) => ridesFor(x, o.area).length)) {
     return [...head, h("div", { class: "card note" }, h("p", {}, "The bus schedule does not list this office's area, so there are no ride times to show."),
       h("p", {}, "Call the front desk to ask about a ride.")),
@@ -514,8 +530,8 @@ function chooseTime(docId, officeId, visitId) {
   ];
 }
 
-/** Any day and time, for a visit outside the bus schedule. */
-function ownTimeForm() {
+/** Any day and time, for a visit outside the bus schedule or at home. */
+function ownTimeForm(isHome) {
   const form = h("form", {
     class: "card",
     oninput: () => { pick.day = form.day.value; pick.own = form.time.value; form.time.setCustomValidity(""); },
@@ -535,7 +551,7 @@ function ownTimeForm() {
     h("label", {}, "Day", h("input", { name: "day", type: "date", required: true, min: toYmd(new Date()), value: pick.day })),
     h("label", {}, "Time", h("input", { name: "time", type: "time", required: true, value: pick.own || "" })),
     h("button", { class: "main" }, "Continue"),
-    h("button", { type: "button", onclick: () => { pick.special = false; pick.day = ""; render(); } }, "Use the Bus Schedule"));
+    !isHome && h("button", { type: "button", onclick: () => { pick.special = false; pick.day = ""; render(); } }, "Use the Bus Schedule"));
   return form;
 }
 
@@ -604,8 +620,8 @@ function confirmVisit(d, o, old) {
     h("div", { class: "card" },
       h("p", { class: "when" }, longDate(pick.day), h("br"), niceTime(pick.time)),
       h("p", {}, h("strong", {}, titleOf(d)), h("span", { class: "kind" }, d.specialty), practiceOf(d)),
-      h("p", { class: "address" }, o.address),
-      readyLine({ date: pick.day, time: pick.time, special: pick.special })),
+      !atHome(o) && h("p", { class: "address" }, o.address),
+      readyLine({ date: pick.day, time: pick.time, address: o.address, special: pick.special })),
     h("label", {}, "Who is this visit for?",
       h("input", { name: "patient", autocomplete: "off", autocapitalize: "words", value: pick.patient, oninput: (e) => { pick.patient = e.target.value; } })),
     h("button", {
@@ -641,7 +657,7 @@ function visitPage(id) {
     h("p", { class: "under" }, v.specialty, v.patient && [h("br"), `For ${v.patient}`]),
     h("div", { class: "card" },
       h("p", { class: "when" }, longDate(v.date), h("br"), niceTime(v.time)),
-      h("p", { class: "address" }, [v.practice, v.address].filter(Boolean).join("\n")),
+      h("p", { class: "address" }, [v.practice, !atHome(v) && v.address].filter(Boolean).join("\n")),
       !past && readyLine(v),
       stranded(v) && strandedNote(),
       callButton(v.phone, "Call the Doctor's Office")),
@@ -653,7 +669,12 @@ function visitPage(id) {
         h("p", {}, "The calendar button needs a shortcut that is added once on this phone. ", h("a", { href: "#/settings" }, "Set it up in Settings"), "."),
         h("p", {}, "Or add this visit from a calendar file:"),
         h("button", { type: "button", onclick: () => { download("doctor-visit.ics", "text/calendar", icsFor(v, eventFor(v, bus(), store.settings().visitMinutes))); calendar.sent(v); askAboutCalendar(v); go("#/"); } }, "Open a Calendar File"))),
-    !past && h("section", { class: "card" },
+    !past && rideToCancel(v) && h("section", { class: "card" },
+      deskLine(v),
+      h("p", {}, h("b", {}, "Tell them to cancel the ride.")),
+      visitDeskButton(v),
+      h("button", { type: "button", onclick: () => { setStep(v, { told: "", toldFor: "" }); render(true); } }, "I Told Them")),
+    !past && !atHome(v) && h("section", { class: "card" },
       deskLine(v),
       steps.toldBefore && h("p", {}, h("b", {}, "Tell them this visit changed.")),
       !steps.told && v.special && h("p", {}, "Ask if they are able to take you."),
@@ -661,7 +682,7 @@ function visitPage(id) {
       visitDeskButton(v, steps.told),
       frontDesk().email && callButton(frontDesk().phone, "Call Front Desk"),
       h("button", { type: "button", onclick: () => { setStep(v, { told: steps.told ? "" : stampOf(v), toldFor: v.patient || "" }); render(true); } }, steps.told ? "Not Yet, Undo This" : "I Told Them")),
-    !past && v.special && h("section", { class: "card" }, rideLine(v)),
+    !past && v.special && !atHome(v) && h("section", { class: "card" }, rideLine(v)),
     !past && store.get(v.doctorId) && h("a", { class: "btn", href: officesHref(store.get(v.doctorId), v.id) }, "Change Office"),
     !past && changeTime && h("a", { class: "btn", href: officeHref(changeTime.d, changeTime.o, v.id) }, "Change Day or Time"),
     !past && h("a", { class: "btn", href: `#/name/${id}` }, v.patient ? "Change Name" : "Add Name"),
@@ -750,8 +771,8 @@ function doctorDetails(id) {
 }
 
 const readOffice = (f) => ({
-  id: f.dataset.office, address: f.querySelector("[name=address]").value.trim(),
-  area: f.querySelector("[name=area]").value, phone: f.querySelector("[name=phone]").value.trim(),
+  id: f.dataset.office, ...(f.querySelector("[name=home]").checked ? { address: AT_HOME, area: "home" }
+    : { address: f.querySelector("[name=address]").value.trim(), area: f.querySelector("[name=area]").value }), phone: f.querySelector("[name=phone]").value.trim(),
 });
 /** The browser checks for empty boxes; this also catches ones holding only spaces. */
 function filledIn(form) {
@@ -761,6 +782,7 @@ function filledIn(form) {
 }
 
 function officeFields(o, n, title = n ? "Another office" : "Usual office") {
+  if (atHome(o)) return officeFields({ id: o.id, phone: o.phone, home: true }, n, title);
   const areas = areasOf(bus());
   const gone = o.area && o.area !== "none" && !areas.includes(o.area); // set up under another schedule
   const area = h("select", { name: "area", required: true },
@@ -774,10 +796,15 @@ function officeFields(o, n, title = n ? "Another office" : "Usual office") {
     oninput: () => { if (!chosen) area.value = areaFromAddress(areas, address.value); },
   });
   address.value = o.address || "";
+  const place = h("div", {}, h("label", {}, "Address", address),
+    h("label", {}, "Area on the bus schedule", h("small", {}, "This decides which days the bus can go."), area));
+  const isHome = h("input", { type: "checkbox", name: "home", checked: !!o.home, onchange: () => showPlace() });
+  const showPlace = () => { place.hidden = isHome.checked; address.required = area.required = !isHome.checked; };
+  showPlace();
   const box = h("fieldset", { "data-office": o.id || newId() },
     h("legend", {}, title),
-    h("label", {}, "Address", address),
-    h("label", {}, "Area on the bus schedule", h("small", {}, "This decides which days the bus can go."), area),
+    h("label", { class: "choose" }, isHome, h("span", { class: "box", "aria-hidden": "true" }, "✓"), "Visits are at home"),
+    place,
     h("label", {}, "Phone", h("input", { name: "phone", type: "tel", required: true, autocomplete: "off", value: o.phone || "" })),
     n > 0 && h("button", {
       type: "button", onclick: () => {

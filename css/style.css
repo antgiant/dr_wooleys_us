@@ -87,6 +87,7 @@ legend { float: left; width: 100%; font-size: 1.15rem; font-weight: 700; padding
 .choose input { position: absolute; inset: 0; opacity: 0; margin: 0; height: 100%; cursor: pointer; }
 .choose .box { flex: none; width: 1.8rem; height: 1.8rem; display: grid; place-items: center; border: .15rem solid currentColor; border-radius: .35rem; font-size: 1.3rem; font-weight: 800; line-height: 1; }
 .choose:focus-within { outline: 3px solid var(--go); outline-offset: 2px; }
+fieldset .choose input:not(:checked) + .box { color: transparent; border-color: var(--ink); }
 .hours-name { margin: 1.1rem 0 -.2rem; font-weight: 650; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; align-items: end; } .pair label { margin: 0 0 1rem; }
 .pair input { min-width: 0; padding-inline: .4rem; }
