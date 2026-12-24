@@ -449,9 +449,9 @@ function doctors() {
     list.map((d) => h("section", { class: "card", id: `doctor-${d.id}` },
       h("strong", {}, d.name), h("span", { class: "soft" }, d.specialty),
       d.practice && h("p", {}, d.practice),
-      d.offices.map((o, i) => [
+      d.offices.map((o, i) => h("div", { class: "place" },
         h("p", { class: "address" }, [o.address, o.phone].filter(Boolean).join("\n")),
-        d.offices.length > 1 && checkRow(`usual-${d.id}`, !i, i ? "Make usual office" : "Usual office", () => makeUsual(d.id, o.id))]),
+        d.offices.length > 1 && checkRow(`usual-${d.id}`, !i, i ? "Make usual office" : "Usual office", () => makeUsual(d.id, o.id)))),
       h("a", { class: "btn", href: `#/doctor/${d.id}`, "aria-label": `Edit ${d.name}` }, "Edit"))),
     !list.length && h("p", { class: "soft" }, "No doctors yet."),
     lab && h("button", { type: "button", onclick: () => { if (attempt(() => store.put(lab))) render(true); } }, "Add nearby Quest labs"),
@@ -612,6 +612,7 @@ function settings() {
       h("p", { class: "ready" }, "✓ Current schedule"),
       h("a", { class: "btn", href: "#/schedules" }, "Change or add a schedule"),
       areasOf(bus()).map((a) => h("p", {}, h("b", {}, a), rideGroups(versionOn(bus(), toYmd(new Date())), a).map((g) => [h("br"), `${and(g.days.map((d) => `${d}s`))}, ${g.hours}`])))),
+    h("p", { class: "soft" }, `Version ${CONFIG.version}`),
   ];
 }
 
@@ -847,4 +848,27 @@ store.onChange((local) => { if (!local) refresh(); });
 render();
 cloud.start();
 navigator.storage?.persist?.();
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+
+// ---- New versions ----
+
+let newVersion = false;
+/** Moves to the new version once nobody is in the middle of something here. */
+function updateIfIdle() {
+  const [a, b] = route();
+  const busy = a === "schedule" || a === "doctor" || a === "cancel" || (a === "schedules" && b) || edits.holding() || bar.childElementCount
+    || view.querySelector("form.unsaved, details[open]") || view.contains(document.activeElement?.closest("input, select, textarea"));
+  if (newVersion && !busy) location.reload();
+}
+if ("serviceWorker" in navigator) {
+  const sw = navigator.serviceWorker;
+  let had = !!sw.controller; // the first visit ever also gets a controller, and is already the newest
+  sw.addEventListener("controllerchange", () => { newVersion = had; had = true; updateIfIdle(); });
+  sw.register("sw.js", { updateViaCache: "none" }).then((reg) => {
+    const look = () => { if (!document.hidden) reg.update().catch(() => { /* no connection */ }); };
+    look();
+    document.addEventListener("visibilitychange", look); // an iPhone keeps the old page when the app is reopened
+    setInterval(look, 10 * 60e3);
+  }).catch(() => { /* the app works without it */ });
+  addEventListener("hashchange", updateIfIdle);
+  setInterval(updateIfIdle, 20e3);
+}

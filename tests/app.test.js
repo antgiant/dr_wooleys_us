@@ -287,3 +287,8 @@ test("the practice name goes into the calendar event when there is one", () => {
   assert.match(eventFor({ ...v, practice: "Sample Eye Center" }, BUS).notes, /^Sample Eye Center\nBe downstairs/);
   assert.match(eventFor(v, BUS).notes, /^Be downstairs/);
 });
+test("the version number is the same everywhere", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { CONFIG } = await import("../js/config.js");
+  assert.match(await readFile(new URL("../sw.js", import.meta.url), "utf8"), new RegExp(`"doctor-visits-${CONFIG.version}"`));
+});
