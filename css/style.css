@@ -111,6 +111,7 @@ legend { float: left; width: 100%; font-size: 1.15rem; font-weight: 700; padding
 .times h3 { grid-column: 1 / -1; margin: .7rem 0 0; font-size: 1.15rem; }
 
 .job { display: flex; align-items: center; gap: .6rem; margin: 1.2rem 0 -.1rem; font-size: 1.2rem; font-weight: 700; line-height: 1.25; }
+.job + .job { margin-top: .7rem; } .job + .job + .btn { margin-top: 1rem; }
 .job .mark { flex: none; width: 1.9rem; height: 1.9rem; display: grid; place-items: center; border-radius: 50%; color: var(--card); font-size: 1.25rem; font-weight: 800; line-height: 1; }
 .job.yes { color: var(--done); } .job.no { color: var(--stop); }
 .job.yes .mark { background: var(--done); } .job.no .mark { background: var(--stop); }
