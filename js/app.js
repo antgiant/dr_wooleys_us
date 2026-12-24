@@ -246,7 +246,8 @@ function visitCard(v) {
       stranded(v) && strandedNote()),
     !isPast(v) && inCalendar !== "old" && steps.added && steps.told && h("p", { class: "kind" }, "✓ Scheduled"),
     !isPast(v) && calendarButton(v, ...calendarLabel(v)),
-    !isPast(v) && visitDeskButton(v, steps.told));
+    !isPast(v) && visitDeskButton(v, steps.told),
+    !isPast(v) && h("a", { class: "btn", href: `#/visit/${v.id}`, "aria-label": `Edit visit with ${v.doctorName}` }, "Edit"));
 }
 /** The other phone may have added it, and then this phone's own calendar has nothing to say. */
 function calendarLabel(v) {
