@@ -177,7 +177,7 @@ const riderField = () => h("label", {}, "Name and apartment for ride requests", 
 const saveSettings = (change) => store.put({ ...store.settings(), id: "settings", kind: "settings", ...change });
 
 const SHORTCUT = "dr.shortcut"; // which shortcut this person says is on this phone
-const SHORTCUT_ADDED = `${CONFIG.shortcutName}, version 32`; // change this when everyone needs to add it again
+const SHORTCUT_ADDED = `${CONFIG.shortcutName}, version 34`; // change this when everyone needs to add it again
 const hasShortcut = () => localStorage.getItem(SHORTCUT) === SHORTCUT_ADDED;
 /**
  * An app opened from the Home Screen shows a shortcut file as text and has no way to download it, so that has to happen
@@ -469,8 +469,12 @@ function timesView(area) {
     h("div", { class: "times" }, am.length > 0 && h("h3", {}, "Morning"), am.map(button), pm.length > 0 && h("h3", {}, "Afternoon"), pm.map(button)));
 }
 
+/** Who a new visit is for: the last name used, or the name the front desk knows. */
+const usualPatient = () => store.settings().patient ?? store.settings().rider.split(",")[0].trim();
+
 function confirmVisit(d, o, old) {
   const undo = () => { pick.time = ""; render(); };
+  pick.patient ??= old?.patient ?? usualPatient();
   return [
     h("h1", {}, "Is this right?"),
     h("div", { class: "card" },
@@ -478,11 +482,15 @@ function confirmVisit(d, o, old) {
       h("p", {}, h("strong", {}, titleOf(d)), h("span", { class: "kind" }, d.specialty), practiceOf(d)),
       h("p", { class: "address" }, o.address),
       h("p", { class: "ready" }, `Be downstairs by ${niceTime(toTime(readyBy(bus(), pick.day, pick.time)))}`)),
+    h("label", {}, "Who is this visit for?",
+      h("input", { name: "patient", autocomplete: "off", autocapitalize: "words", value: pick.patient, oninput: (e) => { pick.patient = e.target.value; } })),
     h("button", {
       class: "main", type: "button", onclick: () => attempt(() => {
+        const patient = pick.patient.trim();
+        if (patient && patient !== store.settings().patient) saveSettings({ patient });
         const v = store.put({
           id: old?.id || newId(), kind: "visit", doctorId: d.id, doctorName: titleOf(d), practice: practiceOf(d), specialty: d.specialty, address: o.address, phone: o.phone,
-          date: pick.day, time: pick.time,
+          date: pick.day, time: pick.time, patient,
         });
         pick = {};
         afterSaving(v);
@@ -506,7 +514,7 @@ function visitPage(id) {
   return [
     back("#/", "Visits"),
     h("h1", {}, v.doctorName),
-    h("p", { class: "under" }, v.specialty),
+    h("p", { class: "under" }, v.specialty, v.patient && [h("br"), `For ${v.patient}`]),
     h("div", { class: "card" },
       h("p", { class: "when" }, longDate(v.date), h("br"), niceTime(v.time)),
       h("p", { class: "address" }, [v.practice, v.address].filter(Boolean).join("\n")),

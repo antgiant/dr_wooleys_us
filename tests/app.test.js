@@ -48,10 +48,11 @@ test("shortcut link carries the event, with the right offset after the clocks ch
   const u = new URL(setLink("Schedule Doctor Visit", eventFor(visit, BUS)));
   assert.equal(u.searchParams.get("name"), "Schedule Doctor Visit");
   const p = JSON.parse(u.searchParams.get("text"));
-  assert.equal(p.start, "2027-03-15T10:15:00-04:00");
-  assert.equal(p.end, "2027-03-15T11:15:00-04:00");
-  assert.equal(p.alert, "2027-03-15T08:15:00-04:00");
+  assert.equal(p.start, "2027-03-15T14:15:00.000Z");
+  assert.equal(p.end, "2027-03-15T15:15:00.000Z");
+  assert.equal(p.alert, "2027-03-15T12:15:00.000Z");
   assert.equal(p.title, "Dr. O'Neil & Sons (Heart)");
+  assert.equal(eventFor({ ...visit, patient: "Pat" }, BUS).title, "Pat: Dr. O'Neil & Sons (Heart)");
   assert.match(p.notes, /9:15 AM/);
   assert.equal(p.action, "set");
   assert.ok(p.notes.includes(p.code), "the shortcut finds the event by the code in its notes");

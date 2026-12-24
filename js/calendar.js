@@ -6,21 +6,12 @@ export const niceTime = (t) => {
   return `${h % 12 || 12}:${t.slice(3, 5)} ${h < 12 ? "AM" : "PM"}`;
 };
 
-const two = (n) => String(n).padStart(2, "0");
-/** ISO 8601 with the device's offset for that date, so daylight saving cannot shift it. */
-export function isoLocal(d) {
-  const off = -d.getTimezoneOffset();
-  const a = Math.abs(off);
-  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}:00` +
-    `${off < 0 ? "-" : "+"}${two(Math.floor(a / 60))}:${two(a % 60)}`;
-}
-
 export function eventFor(visit, bus, minutes = 60) {
   const start = toDate(visit.date, visit.time);
   const ready = readyBy(bus, visit.date, visit.time);
   return {
     code: visit.id,
-    title: `${visit.doctorName} (${visit.specialty})`,
+    title: `${visit.patient ? `${visit.patient}: ` : ""}${visit.doctorName} (${visit.specialty})`,
     start,
     end: new Date(start.getTime() + minutes * 60e3),
     alert: new Date(ready.getTime() - 60 * 60e3),
@@ -44,6 +35,7 @@ export function rideEmail(to, visits, cancelled = [], rider = "") {
   const fresh = visits.filter((v) => !v.was), changed = visits.filter((v) => v.was && !same(v)), rest = visits.filter(same);
   const at = (v) => `${fullDay(v.date)} at ${niceTime(v.time)}`;
   const where = (v) => [
+    v.patient && `For: ${v.patient}`,
     `Doctor: ${v.doctorName} (${v.specialty})`, v.practice && `Practice: ${v.practice}`, `Address: ${oneLine(v.address)}`, v.phone && `Office phone: ${v.phone}`,
   ].filter(Boolean);
   const moved = (v) => [
@@ -71,7 +63,7 @@ const runShortcut = (name, data) =>
 
 /** Adds the event. If one with this visit's code is already there, the shortcut removes it first. Then it opens `email`, if given. */
 export const setLink = (name, ev, email) => runShortcut(name, {
-  action: "set", code: ev.code, title: ev.title, start: isoLocal(ev.start), end: isoLocal(ev.end), alert: isoLocal(ev.alert),
+  action: "set", code: ev.code, title: ev.title, start: ev.start.toISOString(), end: ev.end.toISOString(), alert: ev.alert.toISOString(),
   location: ev.location, notes: ev.notes, ...(email && { email }),
 });
 export const removeLink = (name, code) => runShortcut(name, { action: "remove", code });
@@ -84,16 +76,16 @@ const LOG = "dr.calendar";
 export function createCalendarLog(storage) {
   const read = () => { try { return JSON.parse(storage.getItem(LOG)) || {}; } catch { return {}; } };
   const write = (all) => storage.setItem(LOG, JSON.stringify(all));
-  const stamp = (v) => [v.date, v.time, v.address].join("|");
+  const stamp = (v) => [v.date, v.time, v.address, ...(v.patient ? [v.patient] : [])].join("|");
   return {
-    sent: (v) => write({ ...read(), [v.id]: { stamp: stamp(v), title: v.doctorName, date: v.date, time: v.time } }),
+    sent: (v) => write({ ...read(), [v.id]: { stamp: stamp(v), title: v.doctorName, date: v.date, time: v.time, address: v.address } }),
     forget(id) { const all = read(); delete all[id]; write(all); },
     /** "none", "current", or "old" when the visit changed after it was sent. */
     state(v) { const e = read()[v.id]; return !e ? "none" : e.stamp === stamp(v) ? "current" : "old"; },
     /** What changed since it was sent, in words. */
     changed(v) {
       const e = read()[v.id] || {};
-      return [e.date !== v.date && "day", e.time !== v.time && "time"].filter(Boolean).join(" and ") || "office";
+      return [e.date !== v.date && "day", e.time !== v.time && "time"].filter(Boolean).join(" and ") || (e.address === v.address ? "name" : "office");
     },
     /** Upcoming events on this phone whose visit was cancelled, here or on the other phone. */
     leftovers: (exists, now = new Date()) => Object.entries(read())

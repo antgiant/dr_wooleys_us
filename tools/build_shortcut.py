@@ -12,8 +12,8 @@ Adding the shortcut asks which calendar visits go to. Calendars differ from phon
 import plistlib, sys
 
 TOKEN = "\ufffc"  # stands for a variable inside text
-DICT, START, END, ALERT, CODE, ACTION, FOUND, IF_CODE, EACH, IF_MATCH, IF_SET, EMAIL, IF_EMAIL, URL, NOTES = (
-    f"D0C70500-0000-4000-8000-0000000000{n:02d}" for n in range(1, 16)
+DICT, CODE, ACTION, FOUND, IF_CODE, EACH, IF_MATCH, IF_SET, EMAIL, IF_EMAIL, URL, NOTES = (
+    f"D0C70500-0000-4000-8000-0000000000{n:02d}" for n in range(1, 13)
 )
 
 
@@ -103,20 +103,20 @@ actions = [
     action("repeat.each", GroupingIdentifier=EACH, WFControlFlowMode=2),
     end_if(IF_CODE),
     begin_if(IF_SET, output(ACTION, "Action"), IS, plain("set")),
-    action("detect.date", UUID=START, CustomOutputName="Start", WFInput=attachment(field("start"))),
-    action("detect.date", UUID=END, CustomOutputName="End", WFInput=attachment(field("end"))),
-    action("detect.date", UUID=ALERT, CustomOutputName="Alert", WFInput=attachment(field("alert"))),
     action(
         "addnewevent",
         WFCalendarDescriptor=CALENDAR,
         WFCalendarItemTitle=text(field("title")),
+        ShowWhenRun=False,  # adds the event at once, without first showing it
         WFCalendarItemDates=True,
-        WFCalendarItemStartDate=text(output(START, "Start")),
-        WFCalendarItemEndDate=text(output(END, "End")),
+        WFCalendarItemAllDay=False,
+        # The app's own text, not a date: a date put in a text field loses its time, and the event lands at noon.
+        WFCalendarItemStartDate=text(field("start")),
+        WFCalendarItemEndDate=text(field("end")),
         WFCalendarItemLocation=text(field("location")),
         WFCalendarItemNotes=text(field("notes")),
         WFAlertTime="Custom",
-        WFAlertCustomTime=text(output(ALERT, "Alert")),
+        WFAlertCustomTime=text(field("alert")),
     ),
     action("alert", WFAlertActionTitle="Added to your calendar", WFAlertActionMessage=text(field("title")), WFAlertActionCancelButtonShown=False),
     get_value(EMAIL, "Email", "email"),
