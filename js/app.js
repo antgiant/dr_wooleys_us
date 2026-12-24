@@ -52,6 +52,9 @@ function saveForm(key, fields, save) {
   }, fields, button);
   return form;
 }
+/** A row with a checkbox, where checking one of a group unchecks the others. */
+const checkRow = (group, checked, text, choose) => h("label", { class: `choose ${checked ? "ready" : ""}` },
+  h("input", { type: "radio", name: group, checked, onchange: choose }), h("span", { class: "box", "aria-hidden": "true" }, checked ? "✓" : ""), text);
 const go = (hash) => { location.hash = hash; };
 const route = () => location.hash.replace(/^#\/?/, "").split("/").map((p) => { try { return decodeURIComponent(p); } catch { return ""; } });
 /** The year is left out while the date is close enough that it could not be mistaken. */
@@ -198,6 +201,13 @@ function chooseDoctor(key) {
 }
 
 /** Choose another of the doctor's offices, for a new visit or for one already saved. */
+/** True, after saying so, if the other person has this doctor open for editing. */
+async function beingEdited(d) {
+  if ((await edits.isFree(d.id)) || cloud.status() !== "saved") return false;
+  alert(`${gateName("")} is editing ${d.name} right now. Try again when they are done.`);
+  return true;
+}
+
 function chooseOffice(docId, visitId) {
   const d = store.get(docId);
   const v = visitId && store.get(visitId);
@@ -214,7 +224,7 @@ function chooseOffice(docId, visitId) {
     onsubmit: async (e) => {
       e.preventDefault();
       if (!filledIn(form)) return;
-      if (!(await edits.isFree(d.id)) && cloud.status() === "saved") { alert(`${gateName("")} is editing ${d.name} right now. Try again when they are done.`); return; }
+      if (await beingEdited(d)) return;
       const o = readOffice(fields);
       if (attempt(() => store.put({ ...store.get(d.id), offices: [...store.get(d.id).offices, o] }))) choose(o);
     },
@@ -280,7 +290,7 @@ function ridesBox(area) {
   }
   const starts = [...shown].filter((v) => !v.until && v.from.startsWith(pick.month) && v.from > today);
   const label = (v) => (v.until ? hoursName(v) : starts.includes(v) ? `From ${shortDate(v.from)}` : starts.length ? `Before ${shortDate(starts[0].from)}` : "Other days");
-  return h("section", { class: "rides", "aria-label": "Bus days and times" }, [...shown].map((v) => [
+  return h("section", { class: "rides", "aria-label": "Bus days and times" }, h("h2", {}, area), [...shown].map((v) => [
     shown.size > 1 && h("p", { class: "from" }, label(v)),
     rideGroups(v, area).map((g) => h("p", {}, g.days.map((d) => h("span", { class: "day" }, d)), h("span", { class: "hours" }, g.hours))),
     !ridesFor(v, area).length && h("p", {}, h("span", { class: "hours" }, "No rides"))]));
@@ -417,18 +427,32 @@ function cancelPage(id) {
 
 // ---- Doctors ----
 
+/** The usual office is the first one. */
+async function makeUsual(id, officeId) {
+  const d = store.get(id);
+  if (d && !(await beingEdited(d))) {
+    const now = store.get(id) || d;
+    const usual = now.offices.find((o) => o.id === officeId);
+    if (usual) attempt(() => store.put({ ...now, offices: [usual, ...now.offices.filter((o) => o !== usual)] }));
+  }
+  if (route()[0] !== "doctors") return;
+  render(true);
+  document.getElementById(`doctor-${id}`)?.scrollIntoView({ block: "start" });
+}
+
 function doctors() {
   const list = store.doctors();
   const lab = labsToAdd(bus().id, list);
   return [
     h("h1", {}, "My doctors"),
     h("a", { class: "btn main", href: "#/doctor/new" }, "Add Doctor"),
-    list.map((d) => h("a", { class: "card", href: `#/doctor/${d.id}` },
+    list.map((d) => h("section", { class: "card", id: `doctor-${d.id}` },
       h("strong", {}, d.name), h("span", { class: "soft" }, d.specialty),
       d.practice && h("p", {}, d.practice),
       d.offices.map((o, i) => [
-        !i && d.offices.length > 1 && h("p", { class: "ready" }, "✓ Usual office"),
-        h("p", { class: "address" }, [o.address, o.phone].filter(Boolean).join("\n"))]))),
+        h("p", { class: "address" }, [o.address, o.phone].filter(Boolean).join("\n")),
+        d.offices.length > 1 && checkRow(`usual-${d.id}`, !i, i ? "Make usual office" : "Usual office", () => makeUsual(d.id, o.id))]),
+      h("a", { class: "btn", href: `#/doctor/${d.id}`, "aria-label": `Edit ${d.name}` }, "Edit"))),
     !list.length && h("p", { class: "soft" }, "No doctors yet."),
     lab && h("button", { type: "button", onclick: () => { if (attempt(() => store.put(lab))) render(true); } }, "Add nearby Quest labs"),
   ];
@@ -602,10 +626,7 @@ function scheduleCard(s, isCurrent) {
   const name = (v) => (v.until ? `Special hours: ${hoursName(v)}` : v.from > today ? `From ${shortDate(v.from)}` : "Regular hours");
   return h("section", { class: `card ${isCurrent ? "current" : ""}` },
     h("p", { class: "when" }, s.name),
-    h("label", { class: `choose ${isCurrent ? "ready" : ""}` },
-      h("input", { type: "radio", name: "current", checked: isCurrent, onchange: () => { attempt(() => useSchedule(s.id)); render(); } }),
-      h("span", { class: "box", "aria-hidden": "true" }, isCurrent ? "✓" : ""),
-      isCurrent ? "Current schedule" : "Use this schedule"),
+    checkRow("current", isCurrent, isCurrent ? "Current schedule" : "Use this schedule", () => { attempt(() => useSchedule(s.id)); render(); }),
     s.versions.map((v, i) => [
       !one && h("p", { class: "hours-name" }, name(v)),
       h("a", { class: "btn", href: `#/schedules/${s.id}/${i}`, "aria-label": one ? null : `Edit ${name(v)}` }, "Edit")]),
