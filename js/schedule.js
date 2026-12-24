@@ -3,7 +3,8 @@
  *
  * A schedule belongs to one place and is a record people edit in the app:
  *   { id, kind: "schedule", name, notice: hours, wait: minutes, versions: [{ from: "YYYY-MM-DD", rides: [...] }] }
- * versions are in date order. A new version takes over on its `from` date, so new hours can be entered ahead of time.
+ * versions are in date order. A new version takes over on its `from` date, so hours can be entered ahead of time. One with
+ * an `until` date is special hours: after that day the hours before it come back. It may have no rides, for a closed week.
  * A ride is { days: [0-6], first: "HH:MM", last: "HH:MM", areas: [names] }: the earliest and latest appointment times.
  */
 
@@ -44,7 +45,7 @@ export const toYmd = (date) => `${date.getFullYear()}-${two(date.getMonth() + 1)
 export const toTime = (date) => `${two(date.getHours())}:${two(date.getMinutes())}`;
 
 /** The version in force on a day. Days before the first version use the first one. */
-export const versionOn = (bus, ymd) => bus.versions.findLast((v) => v.from <= ymd) || bus.versions[0];
+export const versionOn = (bus, ymd) => bus.versions.findLast((v) => v.from <= ymd && (!v.until || v.until >= ymd)) || bus.versions[0];
 export const areasOf = (bus) => [...new Set(bus.versions.flatMap((v) => v.rides.flatMap((r) => r.areas)))].sort();
 export const ridesFor = (version, area) => version.rides.filter((r) => r.areas.includes(area));
 

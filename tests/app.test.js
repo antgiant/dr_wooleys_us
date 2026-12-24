@@ -85,6 +85,8 @@ test("export round trip, and other files are refused", () => {
   assert.throws(() => parseExport("{}"), /not a Doctor Visits/);
 });
 
+const { createEdits, STALE_MS } = await import("../js/edits.js");
+
 const reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => body, text: async () => body });
 function fakeOneDrive() {
   const files = {};
@@ -176,4 +178,62 @@ test("the built-in schedule is used until edited, and another can be chosen", ()
   assert.equal(s.schedule().name, "Other place");
   s.remove("other");
   assert.equal(s.schedule().name, "Edited");
+});
+
+/** A shared folder with OneDrive's clock, which runs an hour ahead of the phones here. */
+function sharedFolder() {
+  const files = new Map();
+  const f = {
+    now: 3600e3,
+    list: async () => [...files].map(([name, x]) => ({ name, modified: x.modified })),
+    read: async ({ name }) => files.get(name).text,
+    write: async (name, text) => { f.now += 1; files.set(name, { text, modified: f.now }); return { modified: f.now }; },
+  };
+  return f;
+}
+const editor = (f, id, extra) => createEdits({ files: () => f, sync: async () => {}, deviceId: () => id, name: () => id.toUpperCase(), ...extra });
+
+test("the second person to open something is told who has it, until they finish", async () => {
+  const f = sharedFolder(), a = editor(f, "a"), b = editor(f, "b");
+  assert.deepEqual(await a.start("doc"), { ok: true });
+  assert.deepEqual(await b.start("doc"), { ok: false, by: "A" });
+  assert.deepEqual(await b.start("other"), { ok: true });
+  await b.stop();
+  assert.equal(await b.isFree("doc"), false);
+  await a.stop();
+  assert.equal(await b.isFree("doc"), true);
+  assert.deepEqual(await b.start("doc"), { ok: true });
+});
+test("opening it at the same moment lets exactly one in", async () => {
+  for (let i = 0; i < 20; i++) {
+    const f = sharedFolder();
+    const slow = (x) => ({ ...f, list: async () => { const l = await f.list(); await new Promise((r) => setTimeout(r, x)); return l; }, write: f.write });
+    const r = await Promise.all([editor(slow(i % 3), "a").start("doc"), editor(slow(i % 2), "b").start("doc")]);
+    assert.equal(r.filter((x) => x.ok).length, 1);
+  }
+});
+test("a phone that was closed stops blocking, and learns it lost its turn", async () => {
+  let time = 0;
+  const f = sharedFolder(), a = editor(f, "a", { clock: () => time }), b = editor(f, "b");
+  await a.start("doc");
+  f.now += STALE_MS - 10; time += STALE_MS - 10;
+  assert.equal(await a.touch(), true);
+  f.now += STALE_MS - 10;
+  assert.equal((await b.start("doc")).ok, false, "touching keeps the turn");
+  f.now += STALE_MS; time += 2 * STALE_MS;
+  assert.equal((await b.start("doc")).ok, true);
+  assert.equal(await a.touch(), false);
+  assert.equal(a.holding(), "");
+});
+test("without a connection or a shared folder, editing still works", async () => {
+  const down = { list: async () => { throw new Error("offline"); }, write: async () => { throw new Error("offline"); } };
+  assert.deepEqual(await editor(down, "a").start("doc"), { ok: true });
+  assert.deepEqual(await editor(null, "a").start("doc"), { ok: true });
+});
+test("special hours end by themselves, and can mean no rides", () => {
+  const bus = { ...BUS, versions: [...BUS.versions, { from: "2027-01-11", until: "2027-01-15", rides: [] }] };
+  const now = new Date(2027, 0, 1);
+  assert.ok(timesOn(bus, "2027-01-07", "Longwood", now).length);
+  assert.deepEqual(timesOn(bus, "2027-01-13", "Longwood", now), []);
+  assert.ok(timesOn(bus, "2027-01-18", "Longwood", now).length);
 });

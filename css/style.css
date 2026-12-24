@@ -66,6 +66,12 @@ fieldset { border: 0; margin: 0 0 1rem; padding: .2rem 1rem 1rem; background: va
 fieldset input, fieldset select, fieldset textarea { background: var(--bg); }
 legend { float: left; width: 100%; font-size: 1.15rem; font-weight: 700; padding-top: .8rem; } legend + * { clear: both; }
 
+.choose { display: flex; align-items: center; gap: .7rem; min-height: 3.1rem; margin: .7rem 0; padding: .55rem .8rem; border-radius: .6rem; position: relative; font-weight: 650; }
+.choose:not(.ready) { border: 2px solid var(--line); }
+.choose input { position: absolute; inset: 0; opacity: 0; margin: 0; height: 100%; cursor: pointer; }
+.choose .box { flex: none; width: 1.8rem; height: 1.8rem; display: grid; place-items: center; border: .15rem solid currentColor; border-radius: .35rem; font-size: 1.3rem; font-weight: 800; line-height: 1; }
+.choose:focus-within { outline: 3px solid var(--go); outline-offset: 2px; }
+.hours-name { margin: 1.1rem 0 -.2rem; font-weight: 650; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; align-items: end; } .pair label { margin: 0 0 1rem; }
 .pair input { min-width: 0; padding-inline: .4rem; }
 .days { display: grid; grid-template-columns: repeat(4, 1fr); gap: .4rem; margin: .8rem 0 1rem; }
@@ -92,6 +98,12 @@ legend { float: left; width: 100%; font-size: 1.15rem; font-weight: 700; padding
 .step > .num { width: 2rem; height: 2rem; border-radius: 50%; display: grid; place-items: center; background: var(--ink); color: var(--card); font-weight: 700; }
 .step.done > .num { background: var(--go); color: var(--go-ink); }
 .step h2 { margin: .15rem 0 .3rem; }
+
+#bar:not(:empty) {
+  position: sticky; top: 0; z-index: 2; background: var(--bus); color: var(--bus-ink); text-align: center; font-size: 1.15rem; font-weight: 650;
+  padding: calc(.6rem + env(safe-area-inset-top)) 1rem .6rem; display: grid; grid-template-columns: 1fr 1fr; gap: .2rem .7rem;
+}
+#bar p { grid-column: 1 / -1; } #bar button { color: var(--bus-ink); background: #fff8; border-color: var(--bus-ink); }
 
 #tabs {
   position: fixed; inset: auto 0 0; display: flex; background: var(--card); border-top: 1px solid var(--line);

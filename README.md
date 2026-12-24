@@ -9,7 +9,7 @@ A phone app (PWA) at https://dr.wooleys.us for scheduling doctor visits around a
 
 ## Where the information is kept
 
-On the device, in the browser's own storage. It can also be shared through a OneDrive folder: one person starts the list and shares the folder, the other joins with their own OneDrive account. Changes merge record by record, and an open app checks for new ones every minute. There is no server and nothing personal is in this repository.
+On the device, in the browser's own storage. It can also be shared through a OneDrive folder: one person starts the list and shares the folder, the other joins with their own OneDrive account. Changes merge record by record, and an open app checks for new ones every minute. When one person has a doctor, visit or schedule open for editing, the other is told, and can ask to hear when it is free. There is no server and nothing personal is in this repository.
 
 ## Rules it follows
 
@@ -18,7 +18,7 @@ On the device, in the browser's own storage. It can also be shared through a One
 - Riders are ready an hour before the appointment.
 - The app warns about holidays, because printed schedules do not mention them.
 
-Schedules are edited in the app, under **Settings > Change or add a schedule**: change the hours, enter new hours ahead of the day they start, or add a schedule for another place and switch to it. They are kept and shared with everything else. The one the app starts with (effective 7/30/2026) is in [`js/schedule.js`](js/schedule.js).
+Schedules are edited in the app, under **Settings > Change or add a schedule**: change the hours, enter special or new hours ahead of time, or add a schedule for another place and switch to it. They are kept and shared with everything else. The one the app starts with (effective 7/30/2026) is in [`js/schedule.js`](js/schedule.js).
 
 ## Working on it
 

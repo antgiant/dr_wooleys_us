@@ -36,16 +36,19 @@ export function oneDriveFiles(fetchFn, getToken, folder) {
   return {
     async list() {
       const out = [];
-      let url = `${base}/children?$select=id,name&$top=200`;
+      let url = `${base}/children?$select=id,name,lastModifiedDateTime&$top=200`;
       while (url) {
         const page = await (await call(fetchFn, await getToken(), url)).json();
-        out.push(...page.value.map((f) => ({ name: f.name })));
+        out.push(...page.value.map((f) => ({ name: f.name, modified: Date.parse(f.lastModifiedDateTime) })));
         url = page["@odata.nextLink"];
       }
       return out;
     },
     read: async (f) => (await call(fetchFn, await getToken(), content(f.name))).text(),
-    write: async (name, text) => { await call(fetchFn, await getToken(), content(name), { method: "PUT", headers: JSON_TYPE, body: text }); },
+    async write(name, text) {
+      const item = await (await call(fetchFn, await getToken(), content(name), { method: "PUT", headers: JSON_TYPE, body: text })).json();
+      return { modified: Date.parse(item.lastModifiedDateTime) };
+    },
   };
 }
 
@@ -144,10 +147,12 @@ export function createCloud(store, onStatus) {
   const folder = () => saved(FOLDER_KEY);
   const net = (...a) => fetch(...a);
 
+  const files = () => { const f = folder(); return f && oneDriveFiles(net, () => msToken(f.mine), f); };
+
   async function run() {
     set("saving");
     try {
-      do { again = false; const f = folder(); await syncOnce(store, oneDriveFiles(net, () => msToken(f.mine), f)); } while (again);
+      do { again = false; await syncOnce(store, files()); } while (again);
       set("saved");
     } catch (e) {
       set(e.auth ? "signin" : !navigator.onLine ? "offline" : [403, 404].includes(e.status) ? "noaccess" : "error");
@@ -166,7 +171,7 @@ export function createCloud(store, onStatus) {
   store.onChange((local) => { if (local && folder()) { clearTimeout(timer); timer = setTimeout(sync, 1500); } });
 
   return {
-    folder, sync,
+    folder, sync, files,
     status: () => status,
     available: () => !!CONFIG.microsoftClientId,
     /** Finishes a sign-in if this page load is the return from one. Resolves to a message to show, or "". */
