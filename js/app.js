@@ -322,7 +322,7 @@ function cancelledCard({ id, title, date, time, onCalendar, untold }) {
     h("p", { class: "when" }, "Cancelled visit"),
     h("p", {}, h("strong", {}, title), `${longDate(date)}, ${niceTime(time)}`),
     untold && [jobLine(false, "", "Front desk not notified"), deskButton({ call: { cancelled: [id] } })],
-    onCalendar && [jobLine(false, "", "Calendar not updated"), h("a", {
+    onCalendar && [tapped ? h("p", { class: "job" }, "Is it off your calendar?") : jobLine(false, "", "Calendar not updated"), h("a", {
       class: `btn ${tapped ? "" : "main"}`, href: removeLink(CONFIG.shortcutName, id),
       onclick: () => setTimeout(() => { removing = id; render(true); }, 800),
     }, tapped ? "Try Again" : "Remove from Calendar"),
