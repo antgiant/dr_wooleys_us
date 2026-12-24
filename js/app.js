@@ -283,17 +283,13 @@ const calendarLine = (v) => jobLine(calendar.state(v) === "current" || (calendar
 const deskLine = (v) => jobLine(stepsOf(v).told, "Front desk notified", "Front desk not notified");
 
 function visitCard(v) {
-  const steps = stepsOf(v);
   return h("section", { class: "card" },
     h("a", { class: "open", href: `#/visit/${v.id}` },
       h("p", { class: "when" }, longDate(v.date), h("br"), niceTime(v.time)),
       h("p", {}, h("strong", {}, v.doctorName), h("span", { class: "kind" }, v.specialty)),
       !isPast(v) && h("p", { class: "ready" }, `Be downstairs by ${niceTime(toTime(readyBy(bus(), v.date, v.time)))}`),
       stranded(v) && strandedNote()),
-    !isPast(v) && calendarLine(v),
-    !isPast(v) && calendarButton(v, ...calendarLabel(v)),
-    !isPast(v) && deskLine(v),
-    !isPast(v) && visitDeskButton(v, steps.told),
+    !isPast(v) && [calendarLine(v), deskLine(v)],
     !isPast(v) && h("a", { class: "btn", href: `#/visit/${v.id}`, "aria-label": `Edit visit with ${v.doctorName}` }, "Edit"));
 }
 /** The other phone may have added it, and then this phone's own calendar has nothing to say. */
