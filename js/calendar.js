@@ -29,11 +29,12 @@ const oneLine = (address) => address.replace(/\s*\n\s*/g, ", ");
  * The email to the front desk, with every coming visit. It opens in the phone's mail app, to change or send from there.
  * Such an email can only be plain text, so what they have to act on comes first, under headings in capitals.
  *
- * visits: coming visits by date, each with `was`: what the front desk was last told ({ date, time, address }), or null.
+ * visits: coming visits by date, each with `was`: what the front desk was last told ({ date, time, address, patient }), or null.
  * cancelled: visits they were told about that are now off, as { doctorName, was }.
  */
 export function rideEmail(to, visits, cancelled = [], rider = "") {
-  const same = (v) => v.was && v.was.date === v.date && v.was.time === v.time && v.was.address === v.address;
+  const renamed = (v) => (v.was.patient ?? (v.patient || "")) !== (v.patient || "");
+  const same = (v) => v.was && v.was.date === v.date && v.was.time === v.time && v.was.address === v.address && !renamed(v);
   const fresh = visits.filter((v) => !v.was), changed = visits.filter((v) => v.was && !same(v)), rest = visits.filter(same);
   const at = (v) => `${fullDay(v.date)} at ${niceTime(v.time)}`;
   const where = (v) => [
@@ -42,6 +43,7 @@ export function rideEmail(to, visits, cancelled = [], rider = "") {
   ].filter(Boolean);
   const moved = (v) => [
     at(v) !== at(v.was) && `OLD TIME: ${at(v.was)}`, v.address !== v.was.address && `OLD ADDRESS: ${oneLine(v.was.address)}`,
+    renamed(v) && v.was.patient && `OLD NAME: ${v.was.patient}`,
   ].filter(Boolean);
   const blocks = [
     ...fresh.map((v) => ["*** NEW RIDE ***", at(v), ...where(v)]),

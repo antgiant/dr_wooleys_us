@@ -310,6 +310,8 @@ test("the front desk email lists every coming visit and puts what changed first"
   assert.ok(order.every((n, i) => n > (order[i - 1] ?? 0)), m.body);
   assert.doesNotMatch(m.body, /OLD ADDRESS|undefined|null/);
   assert.match(read([{ ...told, address: "2 New St" }]).body, /OLD ADDRESS: 1 Test St, Longwood, FL/);
+  assert.match(read([{ ...told, patient: "Pat", was: { ...told.was, patient: "Lee" } }]).body, /CHANGED RIDE[^]*OLD NAME: Lee\r\nFor: Pat/);
+  assert.match(read([{ ...told, patient: "Pat" }]).subject, /^Doctor rides$/, "told before names were kept");
   const same = read([told]);
   assert.equal(same.subject, "Doctor rides");
   assert.match(same.body, /Nothing has changed/);

@@ -77,13 +77,15 @@ const and = (list) => new Intl.ListFormat("en", { type: "conjunction" }).format(
 const stampOf = (v) => `${v.date}|${v.time}|${v.address}`;
 const stepsOf = (v) => {
   const s = store.get(`steps-${v.id}`);
-  return { told: s?.told === stampOf(v), toldBefore: !!s?.told && s.told !== stampOf(v), added: s?.added === stampOf(v) };
+  const told = s?.told === stampOf(v) && (s.toldFor ?? (v.patient || "")) === (v.patient || "");
+  return { told, toldBefore: !!s?.told && !told, added: s?.added === stampOf(v) };
 };
 const setStep = (v, change) => attempt(() => store.put({ ...store.get(`steps-${v.id}`), id: `steps-${v.id}`, kind: "steps", ...change }));
-/** What the front desk was last told about a visit: { date, time, address }, or null. */
+/** What the front desk was last told about a visit: { date, time, address, patient }, or null. */
 function toldOf(id) {
-  const [date, time, ...address] = (store.get(`steps-${id}`)?.told || "").split("|");
-  return date ? { date, time, address: address.join("|") } : null;
+  const steps = store.get(`steps-${id}`);
+  const [date, time, ...address] = (steps?.told || "").split("|");
+  return date ? { date, time, address: address.join("|"), patient: steps.toldFor } : null;
 }
 /** Removes a visit. If the front desk still expects it, its steps record stays to say that it was cancelled. */
 const removeVisit = (id) => attempt(() => {
@@ -151,26 +153,62 @@ function calendarButton(v, label, cls = "main") {
 const calendarSent = (v) => { attempt(() => calendar.sent(v)); setStep(v, { added: stampOf(v) }); };
 const coming = () => store.visits().filter((v) => !isPast(v));
 const deskEmail = () => rideEmail(frontDesk().email, coming().map((v) => ({ ...v, was: toldOf(v.id) })), untoldCancels(), store.settings().rider);
-/** The email lists every coming visit, so the front desk now knows about them all. */
-function deskEmailed() {
-  const cancelled = untoldCancels();
-  for (const v of coming()) if (!stepsOf(v).told) setStep(v, { told: stampOf(v) });
-  for (const c of cancelled) attempt(() => { store.remove(`steps-${c.id}`); return true; });
+/**
+ * This app cannot see whether an email was sent or a call was answered, so the main page asks. Until the answer is yes,
+ * the front desk counts as not told. Kept on the phone, because an iPhone may close the app while Mail is open.
+ * question: { kind: "email" | "call", calendar, told: [{ id, name, told, toldFor }], cancelled: [id], visit }, or null.
+ * `visit` is the one to go back to when the answer is no.
+ */
+const ASKING = "dr.asking";
+let question = null;
+try { question = JSON.parse(localStorage.getItem(ASKING)); } catch { /* nothing to ask */ }
+let confirmed = null; // what the last yes was about, shown until this person moves on
+function ask(what) {
+  question = what;
+  confirmed = null;
+  attempt(() => { if (what) localStorage.setItem(ASKING, JSON.stringify(what)); else localStorage.removeItem(ASKING); return true; });
+}
+const tellingOf = (v) => ({ id: v.id, name: v.doctorName, told: stampOf(v), toldFor: v.patient || "" });
+/** The email lists every coming visit, so once it is sent the front desk knows about them all. */
+const askAboutEmail = (visit, calendar = false) => ask({ kind: "email", visit, calendar, told: coming().map(tellingOf), cancelled: untoldCancels().map((c) => c.id) });
+function wasTold({ kind, calendar, told, cancelled }) {
+  for (const id of cancelled) attempt(() => { store.remove(`steps-${id}`); return true; });
+  // A visit cancelled since then is one the front desk now expects, so its cancellation still has to be sent.
+  for (const { id, name, ...t } of told) setStep({ id }, { ...t, ...(!store.get(id) && { cancelled: name }) });
+  ask(null);
+  confirmed = { kind, calendar };
+}
+function askCard() {
+  if (confirmed) {
+    return h("section", { class: "card current", role: "status" },
+      confirmed.calendar && h("p", { class: "when" }, "✓ Calendar updated"), h("p", { class: "when" }, "✓ Front desk notified"));
+  }
+  if (!question) return null;
+  const notYet = () => {
+    const { visit } = question;
+    ask(null);
+    if (visit && store.get(visit)) go(`#/visit/${visit}`); else render();
+  };
+  return h("section", { class: "card current" },
+    h("p", { class: "when" }, question.kind === "email" ? "Did you send the email to the front desk?" : "Did you tell the front desk?"),
+    h("button", { class: "main", type: "button", onclick: () => { wasTold(question); render(); } }, question.kind === "email" ? "Yes, I Sent It" : "Yes, I Told Them"),
+    h("button", { type: "button", onclick: notYet }, "Not Yet"));
 }
 /**
  * Tells the front desk by email, or by phone when that is all this place has. With neither, it asks for one first.
- * `told` runs after a call; `again` is for something they have already been told.
+ * `call` is what a call would tell them: { told, cancelled }. `again` is for something they have already been told.
  */
-function deskButton({ again = false, told, next = "" }) {
+function deskButton({ again = false, call, next = "" }) {
   const { email, phone } = frontDesk();
-  const button = (href, label, done) => h("a", {
-    class: `btn ${again ? "" : "main"}`, href, onclick: done && (() => setTimeout(() => { done(); if (route()[0] === "desk") location.replace("#/"); else render(true); }, 800)),
+  const button = (href, label, then) => h("a", {
+    class: `btn ${again ? "" : "main"}`, href,
+    onclick: then && (() => setTimeout(() => { then(); if (route()[0]) location.replace("#/"); else render(); }, 800)),
   }, label);
-  if (email) return button(deskEmail(), again ? "Send to Front Desk Again" : "Email Front Desk", deskEmailed);
-  if (phone) return button(telLink(phone), again ? "Call Front Desk Again" : "Call Front Desk", told);
+  if (email) return button(deskEmail(), again ? "Send to Front Desk Again" : "Email Front Desk", () => askAboutEmail(next));
+  if (phone) return button(telLink(phone), again ? "Call Front Desk Again" : "Call Front Desk", () => ask({ kind: "call", visit: next, told: [], cancelled: [], ...call }));
   return button(`#/desk/${next}`, "Contact Front Desk");
 }
-const visitDeskButton = (v, again) => deskButton({ again, next: v.id, told: () => setStep(v, { told: stampOf(v) }) });
+const visitDeskButton = (v, again) => deskButton({ again, next: v.id, call: { told: [tellingOf(v)] } });
 const phoneDeskField = () => h("label", {}, `${bus().name} front desk phone`, h("input", { name: "desk", type: "tel", autocomplete: "off", value: frontDesk().phone }));
 const emailField = () => h("label", {}, `${bus().name} front desk email`, h("input", { name: "email", type: "email", autocomplete: "off", value: frontDesk().email }));
 const riderField = () => h("label", {}, "Name and apartment for ride requests", h("input", { name: "rider", autocomplete: "off", autocapitalize: "words", value: store.settings().rider }));
@@ -189,21 +227,23 @@ const shortcutButton = () => h("a", { class: "btn main", href: shortcutLink() },
 
 /**
  * Puts a saved visit on the calendar and opens the ride request, in one go. The shortcut does both, because an iPhone
- * does not come back to this app after running one. Neither can report back, so both count as done from here on; the
- * visit's own page can repeat either.
+ * does not come back to this app after running one. The email opens only after the event is on the calendar, so a yes to
+ * the question about the email confirms both.
  */
 function schedule(v) {
   const { email } = frontDesk();
   const link = setLink(CONFIG.shortcutName, eventFor(v, bus(), store.settings().visitMinutes),
     email && deskEmail());
   calendarSent(v);
-  if (email) deskEmailed();
+  if (email) askAboutEmail(v.id, true);
+  else ask(null);
   location.replace("#/");
   location.href = link;
 }
 const hasDesk = () => !!(frontDesk().email || frontDesk().phone);
+const NO_DESK = "dr.nodesk"; // the schedule this person chose to use without the front desk's email or phone
 /** After a visit is saved or changed. The first time, this phone needs the shortcut and a way to reach the front desk. */
-const afterSaving = (v) => (hasShortcut() && hasDesk() ? schedule(v) : location.replace(`#/finish/${v.id}`));
+const afterSaving = (v) => (hasShortcut() && (hasDesk() || localStorage.getItem(NO_DESK) === bus().id) ? schedule(v) : location.replace(`#/finish/${v.id}`));
 function finishPage(id) {
   const v = store.get(id);
   if (!v) return home();
@@ -213,7 +253,7 @@ function finishPage(id) {
       h("p", {}, "Do this once on this iPhone, then come back here."), shortcutButton()),
     !hasDesk() && h("section", { class: "card" }, deskForm()),
     h("button", {
-      class: "main", type: "button", onclick: () => { attempt(() => { localStorage.setItem(SHORTCUT, SHORTCUT_ADDED); return true; }); schedule(v); },
+      class: "main", type: "button", onclick: () => { attempt(() => { localStorage.setItem(SHORTCUT, SHORTCUT_ADDED); if (!hasDesk()) localStorage.setItem(NO_DESK, bus().id); return true; }); schedule(v); },
     }, `${hasShortcut() ? "Finish" : "I Added It. Finish"} ${hasDesk() ? "Scheduling" : "Without the Front Desk"}`),
     h("a", { class: "btn", href: `#/visit/${id}` }, "Not Now"),
   ];
@@ -246,7 +286,7 @@ function visitCard(v) {
       stranded(v) && strandedNote()),
     !isPast(v) && inCalendar !== "old" && steps.added && steps.told && h("p", { class: "kind" }, "✓ Scheduled"),
     !isPast(v) && calendarButton(v, ...calendarLabel(v)),
-    !isPast(v) && visitDeskButton(v, steps.told),
+    !isPast(v) && !question && visitDeskButton(v, steps.told),
     !isPast(v) && h("a", { class: "btn", href: `#/visit/${v.id}`, "aria-label": `Edit visit with ${v.doctorName}` }, "Edit"));
 }
 /** The other phone may have added it, and then this phone's own calendar has nothing to say. */
@@ -262,7 +302,7 @@ function cancelledCard({ id, title, date, time, onCalendar, untold }) {
   return h("section", { class: "card" },
     h("p", { class: "when" }, "Cancelled visit"),
     h("p", {}, h("strong", {}, title), `${longDate(date)}, ${niceTime(time)}`),
-    untold && deskButton({ told: () => attempt(() => { store.remove(`steps-${id}`); return true; }) }),
+    untold && !question && deskButton({ call: { cancelled: [id] } }),
     onCalendar && [h("a", {
       class: `btn ${tapped ? "" : "main"}`, href: removeLink(CONFIG.shortcutName, id),
       onclick: () => setTimeout(() => { removing = id; render(true); }, 800),
@@ -283,6 +323,7 @@ function home() {
   return [
     hasDoctors ? h("h1", {}, "Doctor visits") : h("h1", { class: "first" }, h("span", { class: "tag" }, "Step 1"), " Add your doctors"),
     cloud.folder() && cloud.status() === "signin" && h("a", { class: "card note", href: "#/settings" }, "Sharing is paused. Tap here to sign in again."),
+    askCard(),
     cancelledCards(),
     hasDoctors
       ? h("a", { class: "btn main", href: "#/schedule" }, "Schedule a Visit")
@@ -540,15 +581,35 @@ function visitPage(id) {
         !steps.told && h("p", {}, `They need at least ${bus().notice} hours' notice.`),
         visitDeskButton(v, steps.told),
         frontDesk().email && callButton(frontDesk().phone, "Call Front Desk"),
-        h("button", { type: "button", onclick: () => { setStep(v, { told: steps.told ? "" : stampOf(v) }); render(true); } }, steps.told ? "Not Yet, Undo This" : "I Told Them"))),
+        h("button", { type: "button", onclick: () => { setStep(v, { told: steps.told ? "" : stampOf(v), toldFor: v.patient || "" }); render(true); } }, steps.told ? "Not Yet, Undo This" : "I Told Them"))),
     !past && store.get(v.doctorId) && h("a", { class: "btn", href: officesHref(store.get(v.doctorId), v.id) }, "Change Office"),
     !past && changeTime && h("a", { class: "btn", href: officeHref(changeTime.d, changeTime.o, v.id) }, "Change Day or Time"),
+    !past && h("a", { class: "btn", href: `#/name/${id}` }, v.patient ? "Change Name" : "Add Name"),
     past
       ? h("button", {
         class: "stop", type: "button", onclick: () => { if (confirm("Remove this visit from the list?") && removeVisit(id)) { calendar.forget(id); location.replace("#/"); } },
       }, "Remove from List")
       : h("a", { class: "btn stop", href: `#/cancel/${id}` }, "Cancel This Visit"),
   ];
+}
+
+/** Who a saved visit is for. */
+function namePage(id) {
+  const v = store.get(id);
+  if (!v) return home();
+  const form = h("form", {
+    onsubmit: (e) => {
+      e.preventDefault();
+      const patient = form.patient.value.trim();
+      if (patient === (v.patient || "")) return location.replace(`#/visit/${id}`);
+      if (changedSince(v)) return;
+      const saved = attempt(() => { if (patient) saveSettings({ patient }); return store.put({ ...v, patient }); });
+      if (saved) afterSaving(saved);
+    },
+  },
+    h("label", {}, "Who is this visit for?", h("input", { name: "patient", autocomplete: "off", autocapitalize: "words", value: v.patient ?? usualPatient() })),
+    h("button", { class: "main" }, "Save"));
+  return [back(`#/visit/${id}`), h("h1", {}, v.doctorName), form];
 }
 
 function cancelPage(id) {
@@ -887,7 +948,7 @@ function schedulePage(id, index) {
 
 /** What the current page edits: { id, label }, or null for pages that only show things. */
 function editing([a, b, c, d, e]) {
-  const visitId = a === "cancel" ? b : a === "schedule" ? (b === "doctor" ? e : b === "offices" ? d : "") : "";
+  const visitId = a === "cancel" || a === "name" ? b : a === "schedule" ? (b === "doctor" ? e : b === "offices" ? d : "") : "";
   const r = visitId ? store.get(visitId)
     : a === "doctor" && b !== "new" ? store.get(b) : a === "schedules" && b && b !== "new" ? store.schedules().find((s) => s.id === b) : null;
   return r ? { id: r.id, label: r.kind === "visit" ? `the ${r.doctorName} visit` : titleOf(r) } : null;
@@ -994,11 +1055,12 @@ function render(stay = false) {
   const [a = "", b = "", c = "", d = "", e = ""] = at;
   if (a !== "schedule") pick = {};
   if (a !== "settings") message = "";
+  if (a) confirmed = null;
   const target = cloud.folder() ? editing(at) : null;
   if (!target && gate) letGo();
   const page = (target && holdEditor(target)) || (a === "schedule" ? (b === "kind" ? chooseDoctor(c) : b === "doctor" ? chooseTime(c, d, e) : b === "offices" ? chooseOffice(c, d) : specialties())
     : a === "visit" ? visitPage(b) : a === "doctors" ? (b ? doctorDetails(b) : doctors()) : a === "doctor" ? doctorPage(b) : a === "settings" ? settings()
-      : a === "schedules" ? (b ? schedulePage(b, c) : schedules()) : a === "finish" ? finishPage(b) : a === "desk" ? deskPage(b) : a === "cancel" ? cancelPage(b) : home());
+      : a === "schedules" ? (b ? schedulePage(b, c) : schedules()) : a === "finish" ? finishPage(b) : a === "desk" ? deskPage(b) : a === "cancel" ? cancelPage(b) : a === "name" ? namePage(b) : home());
   view.replaceChildren(...page.flat(Infinity).filter(Boolean), ...(a ? [doneButton()] : []));
   const tab = a === "doctors" || a === "doctor" ? "#/doctors" : a === "settings" || a === "schedules" ? "#/settings" : "#/";
   document.querySelectorAll("#tabs a").forEach((el) => (el.getAttribute("href") === tab ? el.setAttribute("aria-current", "page") : el.removeAttribute("aria-current")));
