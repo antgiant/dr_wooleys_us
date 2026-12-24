@@ -83,10 +83,12 @@ export function createCalendarLog(storage) {
   const write = (all) => storage.setItem(LOG, JSON.stringify(all));
   const stamp = (v) => [v.date, v.time, v.address, ...(v.patient ? [v.patient] : [])].join("|");
   return {
-    sent: (v) => write({ ...read(), [v.id]: { stamp: stamp(v), title: v.doctorName, date: v.date, time: v.time, address: v.address } }),
+    /** It was sent, but only this person can say that it arrived. */
+    sent: (v) => write({ ...read(), [v.id]: { waiting: true, stamp: stamp(v), title: v.doctorName, date: v.date, time: v.time, address: v.address } }),
+    confirm(id) { const all = read(); if (all[id]) { delete all[id].waiting; write(all); } },
     forget(id) { const all = read(); delete all[id]; write(all); },
-    /** "none", "current", or "old" when the visit changed after it was sent. */
-    state(v) { const e = read()[v.id]; return !e ? "none" : e.stamp === stamp(v) ? "current" : "old"; },
+    /** "none", "current", "old" when the visit changed after it was sent, or "waiting" for someone to say that it arrived. */
+    state(v) { const e = read()[v.id]; return !e ? "none" : e.stamp !== stamp(v) ? "old" : e.waiting ? "waiting" : "current"; },
     /** What changed since it was sent, in words. */
     changed(v) {
       const e = read()[v.id] || {};

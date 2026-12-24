@@ -8,8 +8,23 @@
  * A ride is { days: [0-6], first: "HH:MM", last: "HH:MM", areas: [names] }: the earliest and latest appointment times.
  */
 
+/**
+ * From January 1, 2027 the last appointment is earlier. The place has said 2:00 and 2:30, but not which towns get which,
+ * so until it does nobody is offered a time after 2:00.
+ */
+const NEW_YEAR = { from: "2027-01-01", last: "14:00" };
+const NEW_YEAR_ADDED = Date.UTC(2026, 11, 24, 17, 30); // a schedule edited after this already has the new hours, or had them taken out
+const addNewYear = (s) => {
+  const now = s.versions.findLast((v) => !v.until);
+  if (!now || now.from >= NEW_YEAR.from) return s;
+  const next = { from: NEW_YEAR.from, rides: now.rides.map((r) => ({ ...r, last: r.last > NEW_YEAR.last ? NEW_YEAR.last : r.last })) };
+  return { ...s, versions: [...s.versions, next].sort((a, b) => a.from.localeCompare(b.from)) };
+};
+/** A copy of the built-in schedule that someone edited before the new hours were known gets them too. */
+export const withNewYear = (s) => (s.id === DEFAULT_SCHEDULE.id && s.updatedAt < NEW_YEAR_ADDED ? addNewYear(s) : s);
+
 /** What the app starts with, until someone edits it in Settings. */
-export const DEFAULT_SCHEDULE = {
+export const DEFAULT_SCHEDULE = addNewYear({
   id: "schedule-default",
   kind: "schedule",
   name: "Cascade Heights",
@@ -27,7 +42,7 @@ export const DEFAULT_SCHEDULE = {
       { days: [4], first: "09:00", last: "14:30", areas: ["Winter Park", "Maitland", "Apopka", "Orlando"] },
     ],
   }],
-};
+});
 
 export const STEP_MINUTES = 15;
 export const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];

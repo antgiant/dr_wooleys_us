@@ -1,17 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 process.env.TZ = "America/New_York";
-const { DEFAULT_SCHEDULE: BUS, areaFromAddress, areasOf, firstRideDay, holidayOn, readyBy, timesOn, toTime } = await import("../js/schedule.js");
+const { DEFAULT_SCHEDULE: BUS, areaFromAddress, areasOf, firstRideDay, holidayOn, readyBy, timesOn, toTime, withNewYear } = await import("../js/schedule.js");
 const { createStore, mergeRecords, exportText, parseExport } = await import("../js/store.js");
 const { createCalendarLog, eventFor, icsFor, removeLink, setLink } = await import("../js/calendar.js");
 const { findLink, joinFolder, needsSignIn, oneDriveFiles, shareId, startFolder, syncOnce } = await import("../js/cloud.js");
 
 const NOW = new Date(2026, 11, 23, 16, 0); // Wednesday
-const ends = (ymd, area) => { const t = timesOn(BUS, ymd, area, NOW); return t.length ? [t[0], t.at(-1)] : null; };
+const ends = (ymd, area) => { const t = timesOn(BUS, ymd, area, new Date(2026, 10, 1)); return t.length ? [t[0], t.at(-1)] : null; };
 
 test("each area gets exactly the printed days and hours", () => {
-  // Mon Jan 4 ... Sun Jan 10, 2027
-  const week = ["2027-01-04", "2027-01-05", "2027-01-06", "2027-01-07", "2027-01-08", "2027-01-09", "2027-01-10"];
+  // Mon Dec 7 ... Sun Dec 13, 2026
+  const week = ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13"];
   const all = (last) => ["09:00", last];
   const want = {
     "Longwood": { 0: "15:00", 2: "15:00", 3: "15:00" }, "Altamonte Springs": { 0: "15:00", 2: "15:00", 3: "15:00" },
@@ -21,6 +21,19 @@ test("each area gets exactly the printed days and hours", () => {
   };
   assert.deepEqual(Object.keys(want).sort(), areasOf(BUS));
   for (const [area, days] of Object.entries(want)) week.forEach((d, i) => assert.deepEqual(ends(d, area), days[i] ? all(days[i]) : null, `${area} ${d}`));
+});
+
+test("nothing after 2:00 is offered from January 1, 2027", () => {
+  for (const area of areasOf(BUS)) for (const d of ["2027-01-04", "2027-01-06", "2027-01-07"]) assert.ok((ends(d, area)?.[1] ?? "14:00") === "14:00", `${area} ${d}`);
+  assert.equal(ends("2026-12-30", "Longwood")[1], "15:00");
+  assert.equal(ends("2026-12-30", "Orlando")[1], "14:30");
+});
+test("a schedule edited before the new hours were known gets them, and one edited since is left alone", () => {
+  const old = { ...BUS, name: "Mine", versions: [BUS.versions[0], { from: "2027-02-01", until: "2027-02-05", rides: [] }] };
+  const given = withNewYear({ ...old, updatedAt: Date.UTC(2026, 11, 24, 12) });
+  assert.deepEqual(given.versions.map((v) => v.from), ["2026-07-30", "2027-01-01", "2027-02-01"]);
+  assert.equal(withNewYear({ ...old, updatedAt: Date.UTC(2026, 11, 25) }).versions.length, 2);
+  assert.equal(withNewYear({ ...old, id: "other", updatedAt: 1 }).versions.length, 2);
 });
 
 test("24 hours' notice is enforced to the minute", () => {
@@ -152,6 +165,8 @@ test("each phone knows which of its own calendar events are out of date", () => 
   const now = new Date(2027, 2, 1);
   assert.equal(log.state(visit), "none");
   log.sent(visit);
+  assert.equal(log.state(visit), "waiting", "sent is not the same as arrived");
+  log.confirm(visit.id);
   assert.equal(log.state(visit), "current");
   assert.equal(log.state({ ...visit, time: "11:00" }), "old");
   assert.deepEqual(log.leftovers(() => true, now), []);
@@ -163,7 +178,7 @@ test("each phone knows which of its own calendar events are out of date", () => 
 test("new hours take over on their start date", () => {
   const bus = { ...BUS, versions: [...BUS.versions, { from: "2027-02-01", rides: [{ days: [2, 5], first: "10:00", last: "12:00", areas: ["Longwood", "Heathrow"] }] }] };
   const now = new Date(2027, 0, 1);
-  assert.equal(timesOn(bus, "2027-01-27", "Longwood", now).at(-1), "15:00"); // Wednesday, old hours
+  assert.equal(timesOn(bus, "2027-01-27", "Longwood", now).at(-1), "14:00"); // Wednesday, old hours
   assert.deepEqual(timesOn(bus, "2027-02-03", "Longwood", now), []); // Wednesday, new hours
   assert.deepEqual([timesOn(bus, "2027-02-05", "Longwood", now)[0], timesOn(bus, "2027-02-05", "Longwood", now).at(-1)], ["10:00", "12:00"]);
   assert.ok(areasOf(bus).includes("Heathrow") && areasOf(bus).includes("Oviedo"));
