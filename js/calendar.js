@@ -70,7 +70,8 @@ export const setLink = (name, ev, email) => runShortcut(name, {
   action: "set", code: ev.code, title: ev.title, start: ev.start.toISOString(), end: ev.end.toISOString(), alert: ev.alert.toISOString(),
   location: ev.location, notes: ev.notes, ...(email && { email }),
 });
-export const removeLink = (name, code) => runShortcut(name, { action: "remove", code });
+/** Removes the event, then opens `email`, if given. */
+export const removeLink = (name, code, email) => runShortcut(name, { action: "remove", code, ...(email && { email }) });
 
 const LOG = "dr.calendar";
 /**

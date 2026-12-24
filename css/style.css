@@ -1,12 +1,12 @@
 :root {
   color-scheme: light dark;
   --bg: #eef3f7; --card: #fff; --ink: #12222e; --soft: #465866; --line: #b9c6d0;
-  --go: #0f5c94; --go-ink: #fff; --tint: #dcebf6; --bus: #ffc93c; --bus-ink: #2b2000; --stop: #a3261c;
+  --go: #0f5c94; --go-ink: #fff; --tint: #dcebf6; --bus: #ffc93c; --bus-ink: #2b2000; --stop: #a3261c; --done: #17692f;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #0e171e; --card: #18252f; --ink: #eef4f8; --soft: #b1c0cb; --line: #40525f;
-    --go: #8cc8f5; --go-ink: #06202f; --tint: #1f3a4d; --bus: #ffc93c; --bus-ink: #2b2000; --stop: #ffa59c;
+    --go: #8cc8f5; --go-ink: #06202f; --tint: #1f3a4d; --bus: #ffc93c; --bus-ink: #2b2000; --stop: #ffa59c; --done: #86dba0;
   }
 }
 * { box-sizing: border-box; }
@@ -110,10 +110,10 @@ legend { float: left; width: 100%; font-size: 1.15rem; font-weight: 700; padding
 .times button { margin: 0; padding: 0; min-height: 3.1rem; font-size: 1.1rem; }
 .times h3 { grid-column: 1 / -1; margin: .7rem 0 0; font-size: 1.15rem; }
 
-.step { display: grid; grid-template-columns: 2rem 1fr; gap: .2rem .7rem; }
-.step > .num { width: 2rem; height: 2rem; border-radius: 50%; display: grid; place-items: center; background: var(--ink); color: var(--card); font-weight: 700; }
-.step.done > .num { background: var(--go); color: var(--go-ink); }
-.step h2 { margin: .15rem 0 .3rem; }
+.job { display: flex; align-items: center; gap: .6rem; margin: 1.2rem 0 -.1rem; font-size: 1.2rem; font-weight: 700; line-height: 1.25; }
+.job .mark { flex: none; width: 1.9rem; height: 1.9rem; display: grid; place-items: center; border-radius: 50%; color: var(--card); font-size: 1.25rem; font-weight: 800; line-height: 1; }
+.job.yes { color: var(--done); } .job.no { color: var(--stop); }
+.job.yes .mark { background: var(--done); } .job.no .mark { background: var(--stop); }
 
 #bar:not(:empty) {
   position: sticky; top: 0; z-index: 2; background: var(--bus); color: var(--bus-ink); text-align: center; font-size: 1.15rem; font-weight: 650;

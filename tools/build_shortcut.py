@@ -2,7 +2,7 @@
 """Writes the unsigned "Schedule Doctor Visit" shortcut. iPhones only accept it after it is signed on a Mac (see SETUP.md).
 
 The app passes JSON: action ("set" or "remove"), code, and for "set" also title, start, end, alert, location and notes.
-"set" can also pass email, a mailto: link that opens the ride request once the event is added.
+Both can also pass email, a mailto: link that opens the ride request once the calendar is right.
 Every event the shortcut adds has the visit's code in its notes. Both actions first remove the event with that code, so
 "set" also replaces an event when a visit changes. Each event found is checked for the code a second time before it is
 removed, so that a search that matched too much could not take anything else with it. The iPhone also asks first.
@@ -119,12 +119,12 @@ actions = [
         WFAlertCustomTime=text(field("alert")),
     ),
     action("alert", WFAlertActionTitle="Added to your calendar", WFAlertActionMessage=text(field("title")), WFAlertActionCancelButtonShown=False),
+    end_if(IF_SET),
     get_value(EMAIL, "Email", "email"),
     begin_if(IF_EMAIL, output(EMAIL, "Email"), HAS_VALUE),
     action("url", UUID=URL, WFURLActionURL=text(output(EMAIL, "Email"))),
     action("openurl", WFInput=attachment(output(URL, "URL"))),
     end_if(IF_EMAIL),
-    end_if(IF_SET),
 ]
 
 add_event = next(i for i, a in enumerate(actions) if a["WFWorkflowActionIdentifier"].endswith(".addnewevent"))

@@ -156,8 +156,8 @@ const deskEmail = () => rideEmail(frontDesk().email, coming().map((v) => ({ ...v
 /**
  * This app cannot see whether an email was sent or a call was answered, so the main page asks. Until the answer is yes,
  * the front desk counts as not told. Kept on the phone, because an iPhone may close the app while Mail is open.
- * question: { kind: "email" | "call", calendar, told: [{ id, name, told, toldFor }], cancelled: [id], visit }, or null.
- * `visit` is the one to go back to when the answer is no.
+ * question: { kind: "email" | "call", calendar, told: [{ id, name, told, toldFor }], cancelled: [id], visit, removed }, or null.
+ * `visit` is the one to go back to when the answer is no; `removed` is one this same email took off the calendar.
  */
 const ASKING = "dr.asking";
 let question = null;
@@ -171,12 +171,13 @@ function ask(what) {
 const tellingOf = (v) => ({ id: v.id, name: v.doctorName, told: stampOf(v), toldFor: v.patient || "" });
 /** The email lists every coming visit, so once it is sent the front desk knows about them all. */
 const askAboutEmail = (visit, calendar = false) => ask({ kind: "email", visit, calendar, told: coming().map(tellingOf), cancelled: untoldCancels().map((c) => c.id) });
-function wasTold({ kind, calendar, told, cancelled }) {
+function wasTold({ kind, calendar: updated, told, cancelled, removed }) {
+  if (removed) attempt(() => calendar.forget(removed));
   for (const id of cancelled) attempt(() => { store.remove(`steps-${id}`); return true; });
   // A visit cancelled since then is one the front desk now expects, so its cancellation still has to be sent.
   for (const { id, name, ...t } of told) setStep({ id }, { ...t, ...(!store.get(id) && { cancelled: name }) });
   ask(null);
-  confirmed = { kind, calendar };
+  confirmed = { kind, calendar: updated };
 }
 function askCard() {
   if (confirmed) {
@@ -275,24 +276,42 @@ function deskPage(id) {
   ];
 }
 
+/** Says whether a job is done in words as well as by color. */
+const jobLine = (done, yes, no) => h("p", { class: `job ${done ? "yes" : "no"}` }, h("span", { class: "mark", "aria-hidden": "true" }, done ? "✓" : "✗"), done ? yes : no);
+/** The other phone may have added the visit, and then only a change makes this phone's calendar out of date. */
+const calendarLine = (v) => jobLine(calendar.state(v) === "current" || (calendar.state(v) === "none" && stepsOf(v).added), "Calendar updated", "Calendar not updated");
+const deskLine = (v) => jobLine(stepsOf(v).told, "Front desk notified", "Front desk not notified");
+
 function visitCard(v) {
   const steps = stepsOf(v);
-  const inCalendar = calendar.state(v);
   return h("section", { class: "card" },
     h("a", { class: "open", href: `#/visit/${v.id}` },
       h("p", { class: "when" }, longDate(v.date), h("br"), niceTime(v.time)),
       h("p", {}, h("strong", {}, v.doctorName), h("span", { class: "kind" }, v.specialty)),
       !isPast(v) && h("p", { class: "ready" }, `Be downstairs by ${niceTime(toTime(readyBy(bus(), v.date, v.time)))}`),
       stranded(v) && strandedNote()),
-    !isPast(v) && inCalendar !== "old" && steps.added && steps.told && h("p", { class: "kind" }, "✓ Scheduled"),
+    !isPast(v) && calendarLine(v),
     !isPast(v) && calendarButton(v, ...calendarLabel(v)),
-    !isPast(v) && !question && visitDeskButton(v, steps.told),
+    !isPast(v) && deskLine(v),
+    !isPast(v) && visitDeskButton(v, steps.told),
     !isPast(v) && h("a", { class: "btn", href: `#/visit/${v.id}`, "aria-label": `Edit visit with ${v.doctorName}` }, "Edit"));
 }
 /** The other phone may have added it, and then this phone's own calendar has nothing to say. */
 function calendarLabel(v) {
   if (calendar.state(v) === "old") return ["Update Calendar"];
   return stepsOf(v).added ? ["Add to Calendar Again", ""] : ["Add to Calendar"];
+}
+
+/** Cancels a visit, takes it off this phone's calendar, and opens the email if the front desk expects it. */
+function cancelVisit(v) {
+  const onCalendar = hasShortcut() && calendar.state(v) !== "none";
+  if (!removeVisit(v.id)) return;
+  const email = frontDesk().email && untoldCancels().some((c) => c.id === v.id) && deskEmail();
+  if (email) { askAboutEmail("", onCalendar); question.removed = onCalendar && v.id; ask(question); }
+  if (onCalendar) removing = v.id;
+  location.replace("#/");
+  if (onCalendar) location.href = removeLink(CONFIG.shortcutName, v.id, email);
+  else if (email) location.href = email;
 }
 
 let removing = ""; // the cancelled visit whose calendar event was just sent for removal
@@ -302,8 +321,8 @@ function cancelledCard({ id, title, date, time, onCalendar, untold }) {
   return h("section", { class: "card" },
     h("p", { class: "when" }, "Cancelled visit"),
     h("p", {}, h("strong", {}, title), `${longDate(date)}, ${niceTime(time)}`),
-    untold && !question && deskButton({ call: { cancelled: [id] } }),
-    onCalendar && [h("a", {
+    untold && [jobLine(false, "", "Front desk not notified"), deskButton({ call: { cancelled: [id] } })],
+    onCalendar && [jobLine(false, "", "Calendar not updated"), h("a", {
       class: `btn ${tapped ? "" : "main"}`, href: removeLink(CONFIG.shortcutName, id),
       onclick: () => setTimeout(() => { removing = id; render(true); }, 800),
     }, tapped ? "Try Again" : "Remove from Calendar"),
@@ -563,25 +582,21 @@ function visitPage(id) {
       !past && h("p", { class: "ready" }, `Be downstairs by ${niceTime(toTime(readyBy(bus(), v.date, v.time)))}`),
       stranded(v) && strandedNote(),
       callButton(v.phone, "Call the Doctor's Office")),
-    !past && h("section", { class: `card step ${inCalendar === "current" ? "done" : ""}` },
-      h("span", { class: "num" }, inCalendar === "current" ? "✓" : "1"),
-      h("div", {},
-        h("h2", {}, { none: "Put it on your calendar", current: "Sent to your calendar", old: "Update your calendar" }[inCalendar]),
-        inCalendar === "old" && h("p", {}, `The ${calendar.changed(v)} changed. Tap to fix your calendar.`),
-        calendarButton(v, ...calendarLabel(v)),
-        h("details", {}, h("summary", { class: "back" }, "It Didn't Work"),
-          h("p", {}, "The calendar button needs a shortcut that is added once on this phone. ", h("a", { href: "#/settings" }, "Set it up in Settings"), "."),
-          h("p", {}, "Or add this visit from a calendar file:"),
-          h("button", { type: "button", onclick: () => { download("doctor-visit.ics", "text/calendar", icsFor(v, eventFor(v, bus(), store.settings().visitMinutes))); calendarSent(v); } }, "Open a Calendar File")))),
-    !past && h("section", { class: `card step ${steps.told ? "done" : ""}` },
-      h("span", { class: "num" }, steps.told ? "✓" : "2"),
-      h("div", {},
-        h("h2", {}, steps.told ? "Front desk contacted" : "Tell the front desk"),
-        steps.toldBefore && h("p", {}, h("b", {}, "Tell them this visit changed.")),
-        !steps.told && h("p", {}, `They need at least ${bus().notice} hours' notice.`),
-        visitDeskButton(v, steps.told),
-        frontDesk().email && callButton(frontDesk().phone, "Call Front Desk"),
-        h("button", { type: "button", onclick: () => { setStep(v, { told: steps.told ? "" : stampOf(v), toldFor: v.patient || "" }); render(true); } }, steps.told ? "Not Yet, Undo This" : "I Told Them"))),
+    !past && h("section", { class: "card" },
+      calendarLine(v),
+      inCalendar === "old" && h("p", {}, `The ${calendar.changed(v)} changed. Tap to fix your calendar.`),
+      calendarButton(v, ...calendarLabel(v)),
+      h("details", {}, h("summary", { class: "back" }, "It Didn't Work"),
+        h("p", {}, "The calendar button needs a shortcut that is added once on this phone. ", h("a", { href: "#/settings" }, "Set it up in Settings"), "."),
+        h("p", {}, "Or add this visit from a calendar file:"),
+        h("button", { type: "button", onclick: () => { download("doctor-visit.ics", "text/calendar", icsFor(v, eventFor(v, bus(), store.settings().visitMinutes))); calendarSent(v); } }, "Open a Calendar File"))),
+    !past && h("section", { class: "card" },
+      deskLine(v),
+      steps.toldBefore && h("p", {}, h("b", {}, "Tell them this visit changed.")),
+      !steps.told && h("p", {}, `They need at least ${bus().notice} hours' notice.`),
+      visitDeskButton(v, steps.told),
+      frontDesk().email && callButton(frontDesk().phone, "Call Front Desk"),
+      h("button", { type: "button", onclick: () => { setStep(v, { told: steps.told ? "" : stampOf(v), toldFor: v.patient || "" }); render(true); } }, steps.told ? "Not Yet, Undo This" : "I Told Them")),
     !past && store.get(v.doctorId) && h("a", { class: "btn", href: officesHref(store.get(v.doctorId), v.id) }, "Change Office"),
     !past && changeTime && h("a", { class: "btn", href: officeHref(changeTime.d, changeTime.o, v.id) }, "Change Day or Time"),
     !past && h("a", { class: "btn", href: `#/name/${id}` }, v.patient ? "Change Name" : "Add Name"),
@@ -621,7 +636,7 @@ function cancelPage(id) {
       h("p", { class: "when" }, longDate(v.date), h("br"), niceTime(v.time)),
       h("p", {}, h("strong", {}, v.doctorName), h("span", { class: "kind" }, v.specialty))),
     h("p", {}, "Also call the doctor's office."),
-    h("button", { class: "stop", type: "button", onclick: () => { if (removeVisit(id)) location.replace("#/"); } }, "Yes, Cancel It"),
+    h("button", { class: "stop", type: "button", onclick: () => cancelVisit(v) }, "Yes, Cancel It"),
     h("a", { class: "btn", href: `#/visit/${id}` }, "No, Keep It"),
   ];
 }
