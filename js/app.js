@@ -176,12 +176,16 @@ const emailField = () => h("label", {}, `${bus().name} front desk email`, h("inp
 const riderField = () => h("label", {}, "Name and apartment for ride requests", h("input", { name: "rider", autocomplete: "off", autocapitalize: "words", value: store.settings().rider }));
 const saveSettings = (change) => store.put({ ...store.settings(), id: "settings", kind: "settings", ...change });
 
-const SHORTCUT = "dr.shortcut"; // the shortcut this phone was sent to install
-const hasShortcut = () => localStorage.getItem(SHORTCUT) === CONFIG.shortcutName;
-const shortcutButton = () => h("a", {
-  class: "btn main", href: CONFIG.shortcutUrl,
-  onclick: () => { attempt(() => { localStorage.setItem(SHORTCUT, CONFIG.shortcutName); return true; }); setTimeout(() => render(true), 800); },
-}, "Get the calendar shortcut");
+const SHORTCUT = "dr.shortcut"; // which shortcut this person says is on this phone
+const SHORTCUT_ADDED = `${CONFIG.shortcutName}, added`;
+const hasShortcut = () => localStorage.getItem(SHORTCUT) === SHORTCUT_ADDED;
+/**
+ * An app opened from the Home Screen shows a shortcut file as text and has no way to download it, so that has to happen
+ * in Safari. An iCloud link opens the Shortcuts app from anywhere.
+ */
+const shortcutLink = () => (CONFIG.shortcutUrl.startsWith("https:") ? CONFIG.shortcutUrl
+  : navigator.standalone ? `x-safari-${new URL("get.html", location.href.split("#")[0])}` : "get.html");
+const shortcutButton = () => h("a", { class: "btn main", href: shortcutLink() }, "Get the calendar shortcut");
 
 /**
  * Puts a saved visit on the calendar and opens the ride request, in one go. The shortcut does both, because an iPhone
@@ -206,9 +210,11 @@ function finishPage(id) {
   return [
     h("h1", {}, "Finish scheduling"),
     !hasShortcut() && h("section", { class: "card" },
-      h("p", {}, "Do this once on this iPhone. Tap the button, then tap Add Shortcut, and come back here."), shortcutButton()),
+      h("p", {}, "Do this once on this iPhone, then come back here."), shortcutButton()),
     !hasDesk() && h("section", { class: "card" }, deskForm()),
-    hasShortcut() && h("button", { class: "main", type: "button", onclick: () => schedule(v) }, hasDesk() ? "Finish scheduling" : "Finish without the front desk"),
+    h("button", {
+      class: "main", type: "button", onclick: () => { attempt(() => { localStorage.setItem(SHORTCUT, SHORTCUT_ADDED); return true; }); schedule(v); },
+    }, `${hasShortcut() ? "Finish" : "I added it. Finish"} ${hasDesk() ? "scheduling" : "without the front desk"}`),
     h("a", { class: "btn", href: `#/visit/${id}` }, "Not now"),
   ];
 }
@@ -713,7 +719,7 @@ function settings() {
     h("h2", {}, "Apple Calendar"),
     h("section", { class: "card" },
       CONFIG.shortcutUrl
-        ? [h("p", {}, "Do this once on each iPhone. Tap the button, then tap Add Shortcut. The first time you use it, tap Allow."),
+        ? [h("p", {}, "Do this once on each iPhone. The first time you use it, tap Allow."),
           shortcutButton()]
         : h("p", {}, "The calendar shortcut is not ready yet. Until it is, use “It didn't work” on a visit to add it from a calendar file.")),
     h("h2", {}, "Sharing and backup"),

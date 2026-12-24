@@ -17,7 +17,9 @@ python3 tools/build_shortcut.py "/tmp/Schedule Doctor Visit.shortcut"
 shortcuts sign --mode anyone --input "/tmp/Schedule Doctor Visit.shortcut" --output "shortcut/Schedule Doctor Visit.shortcut"
 ```
 
-Then set `shortcutUrl` in `js/config.js` to `shortcut/Schedule%20Doctor%20Visit.shortcut`. On the iPhone, open the app's **Settings** and tap **Get the calendar shortcut**.
+Then set `shortcutUrl` in `js/config.js` to `shortcut/Schedule%20Doctor%20Visit.shortcut`. Also change the link in `get.html`, the page that downloads it in Safari. An iCloud link to the shortcut works too and is easier to add: put it in `shortcutUrl` instead.
+
+On the iPhone, open the app's **Settings** and tap **Get the calendar shortcut**.
 
 The app hands the shortcut JSON text; `tools/build_shortcut.py` describes it. The shortcut removes the event that has the visit's code in its notes, then adds the new one unless the visit was cancelled. After adding, it shows a note and opens the email to the front desk. If the shortcut's behaviour changes, give it a new name in `js/config.js` as well, so that a phone still holding the old one does not run it by mistake.
 

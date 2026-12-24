@@ -1,8 +1,8 @@
 // Keeps the app working without internet. Only this site's own files are cached, never anyone's data.
 // Raise the number with every change, here and in js/config.js. Open apps see it and move to the new version.
-const CACHE = "doctor-visits-29";
+const CACHE = "doctor-visits-30";
 const FILES = [
-  "./", "css/style.css", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png", "icons/apple-touch-icon.png",
+  "./", "get.html", "css/style.css", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png", "icons/apple-touch-icon.png",
   "js/app.js", "js/config.js", "js/schedule.js", "js/store.js", "js/calendar.js", "js/cloud.js", "js/edits.js", "js/labs.js",
 ];
 
@@ -19,7 +19,7 @@ self.addEventListener("activate", (e) => {
 // browser may hand back copies up to ten minutes old, and mix old files with new ones.
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
-  if (e.request.method !== "GET" || url.origin !== location.origin) return;
+  if (e.request.method !== "GET" || url.origin !== location.origin || url.pathname.endsWith(".shortcut")) return;
   e.respondWith(fetch(e.request.url, { cache: "no-cache" }).then((res) => {
     if (res.ok && res.type === "basic") {
       const copy = res.clone();

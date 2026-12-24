@@ -291,6 +291,7 @@ test("the practice name goes into the calendar event when there is one", () => {
 test("the version number is the same everywhere", async () => {
   const { readFile } = await import("node:fs/promises");
   const { CONFIG } = await import("../js/config.js");
+  assert.ok((await readFile(new URL("../get.html", import.meta.url), "utf8")).includes(`${encodeURIComponent(CONFIG.shortcutName)}.shortcut`));
   assert.match(await readFile(new URL("../sw.js", import.meta.url), "utf8"), new RegExp(`"doctor-visits-${CONFIG.version}"`));
 });
 
