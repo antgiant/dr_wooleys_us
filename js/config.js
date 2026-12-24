@@ -9,5 +9,5 @@ export const CONFIG = {
   /** Exact name of the shortcut on the iPhone. The app runs it by this name. */
   shortcutName: "Schedule Doctor Visit",
   /** Where the iPhone gets the shortcut: a signed .shortcut file on this site, or an iCloud link. Empty = not ready yet. */
-  shortcutUrl: "",
+  shortcutUrl: "shortcut/Schedule%20Doctor%20Visit.shortcut",
 };
