@@ -1,6 +1,6 @@
 // Keeps the app working without internet. Only this site's own files are cached, never anyone's data.
 // Raise the number with every change, here and in js/config.js. Open apps see it and move to the new version.
-const CACHE = "doctor-visits-32";
+const CACHE = "doctor-visits-33";
 const FILES = [
   "./", "get.html", "css/style.css", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png", "icons/apple-touch-icon.png",
   "js/app.js", "js/config.js", "js/schedule.js", "js/store.js", "js/calendar.js", "js/cloud.js", "js/edits.js", "js/labs.js",

@@ -566,9 +566,7 @@ async function makeUsual(id, officeId) {
     const usual = now.offices.find((o) => o.id === officeId);
     if (usual) attempt(() => store.put({ ...now, offices: [usual, ...now.offices.filter((o) => o !== usual)] }));
   }
-  if (route()[0] !== "doctors") return;
-  render(true);
-  document.getElementById(`doctor-${id}`)?.scrollIntoView({ block: "start" });
+  if (route()[0] === "doctors") render(true);
 }
 
 function doctors() {
@@ -577,15 +575,27 @@ function doctors() {
   return [
     h("h1", {}, "My doctors"),
     h("a", { class: "btn main", href: "#/doctor/new" }, "Add Doctor"),
-    list.map((d) => h("section", { class: "card", id: `doctor-${d.id}` },
-      h("strong", {}, titleOf(d)), h("span", { class: "kind" }, d.specialty),
-      practiceOf(d) && h("p", {}, practiceOf(d)),
-      d.offices.map((o, i) => h("div", { class: "place" },
-        h("p", { class: "address" }, [o.address, o.phone].filter(Boolean).join("\n")),
-        d.offices.length > 1 && checkRow(`usual-${d.id}`, !i, i ? "Make usual office" : "Usual office", () => makeUsual(d.id, o.id)))),
-      h("a", { class: "btn", href: `#/doctor/${d.id}`, "aria-label": `Edit ${titleOf(d)}` }, "Edit"))),
+    list.length > 0 && h("nav", { class: "card list", "aria-label": "My doctors" }, list.map((d) => h("a", { href: `#/doctors/${d.id}` },
+      h("strong", {}, titleOf(d)), practiceOf(d) && h("span", {}, practiceOf(d)), h("span", { class: "kind" }, d.specialty)))),
     !list.length && h("p", { class: "kind" }, "No doctors yet."),
     lab && h("button", { type: "button", onclick: () => { if (attempt(() => store.put(lab))) render(true); } }, "Add Nearby Quest Labs"),
+  ];
+}
+
+/** Everything about one doctor. */
+function doctorDetails(id) {
+  const d = store.get(id);
+  if (!d) return doctors();
+  return [
+    back("#/doctors", "Doctors"),
+    h("h1", {}, titleOf(d)),
+    h("section", { class: "card" },
+      h("strong", {}, d.specialty),
+      practiceOf(d) && h("p", { class: "kind" }, practiceOf(d)),
+      d.offices.map((o, i) => h("div", { class: "place" },
+        h("p", { class: "address" }, [o.address, o.phone].filter(Boolean).join("\n")),
+        d.offices.length > 1 && checkRow(`usual-${d.id}`, !i, i ? "Make usual office" : "Usual office", () => makeUsual(d.id, o.id))))),
+    h("a", { class: "btn main", href: `#/doctor/${d.id}` }, "Edit"),
   ];
 }
 
@@ -652,7 +662,7 @@ function doctorPage(id) {
         id: d.id || newId(), kind: "doctor", ...(d.labs && { labs: d.labs }), specialty: form.specialty.value.trim(), name: form.doctor.value.trim(), practice: form.practice.value.trim(),
         offices: [...offices.children].map(readOffice),
       };
-      if (attempt(() => store.put(record))) go("#/doctors");
+      if (attempt(() => store.put(record))) go(d.id ? `#/doctors/${d.id}` : "#/doctors");
     },
   },
     h("label", {}, "Specialty", h("small", {}, "For example: Heart, Eyes, Skin"),
@@ -664,7 +674,7 @@ function doctorPage(id) {
     h("button", { type: "button", onclick: () => offices.append(officeFields({}, 1)) }, "Add Another Office for This Doctor"),
     h("button", { class: "main" }, "Save Doctor"));
   return [
-    back("#/doctors", "Doctors"),
+    d.id ? back(`#/doctors/${d.id}`) : back("#/doctors", "Doctors"),
     h("h1", {}, d.id ? titleOf(d) : "Add Doctor"),
     d.id && h("a", { class: "btn", href: mapSearch(d), target: "_blank", rel: "noopener" }, "Look for Offices on the Map"),
     form,
@@ -960,7 +970,7 @@ function render(stay = false) {
   const target = cloud.folder() ? editing(at) : null;
   if (!target && gate) letGo();
   const page = (target && holdEditor(target)) || (a === "schedule" ? (b === "kind" ? chooseDoctor(c) : b === "doctor" ? chooseTime(c, d, e) : b === "offices" ? chooseOffice(c, d) : specialties())
-    : a === "visit" ? visitPage(b) : a === "doctors" ? doctors() : a === "doctor" ? doctorPage(b) : a === "settings" ? settings()
+    : a === "visit" ? visitPage(b) : a === "doctors" ? (b ? doctorDetails(b) : doctors()) : a === "doctor" ? doctorPage(b) : a === "settings" ? settings()
       : a === "schedules" ? (b ? schedulePage(b, c) : schedules()) : a === "finish" ? finishPage(b) : a === "desk" ? deskPage(b) : a === "cancel" ? cancelPage(b) : home());
   view.replaceChildren(...page.flat(Infinity).filter(Boolean));
   const tab = a === "doctors" || a === "doctor" ? "#/doctors" : a === "settings" || a === "schedules" ? "#/settings" : "#/";
