@@ -225,7 +225,8 @@ function chooseOffice(docId, visitId) {
     d.offices.map((o, i) => h("button", { type: "button", class: "card office", "aria-pressed": String(o.id === current), onclick: () => choose(o) },
       h("strong", {}, i ? o.area === "none" ? "Another office" : o.area : "Usual office"),
       h("span", { class: "address" }, o.address),
-      o.id === current && h("span", { class: "ready" }, "Chosen now"),
+      h("span", { class: `choose ${o.id === current ? "ready" : ""}` },
+        h("span", { class: "box", "aria-hidden": "true" }, o.id === current ? "✓" : ""), o.id === current ? "Selected office" : "Use this office"),
       v && o.id !== current && !busCanMake(o.area, v) && h("span", { class: "note" }, "The bus can't go there at this visit's day and time. You would pick a new time."))),
     h("details", {}, h("summary", { class: "back" }, "Use an office that isn't listed"),
       h("p", {}, "Ask the doctor's office for the address and phone number, or look for them on the map. It is saved here for next time."),
@@ -425,7 +426,9 @@ function doctors() {
     list.map((d) => h("a", { class: "card", href: `#/doctor/${d.id}` },
       h("strong", {}, d.name), h("span", { class: "soft" }, d.specialty),
       d.practice && h("p", {}, d.practice),
-      d.offices.map((o) => h("p", { class: "address" }, [o.address, o.phone].filter(Boolean).join("\n"))))),
+      d.offices.map((o, i) => [
+        !i && d.offices.length > 1 && h("p", { class: "ready" }, "✓ Usual office"),
+        h("p", { class: "address" }, [o.address, o.phone].filter(Boolean).join("\n"))]))),
     !list.length && h("p", { class: "soft" }, "No doctors yet."),
     lab && h("button", { type: "button", onclick: () => { if (attempt(() => store.put(lab))) render(true); } }, "Add nearby Quest labs"),
   ];
