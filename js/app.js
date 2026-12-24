@@ -125,13 +125,12 @@ function home() {
   const past = visits.filter(isPast).reverse();
   const hasDoctors = store.doctors().length > 0;
   return [
-    h("h1", {}, "Doctor visits"),
+    hasDoctors ? h("h1", {}, "Doctor visits") : h("h1", { class: "first" }, "Step 1:", h("br"), "Add your doctors"),
     cloud.folder() && cloud.status() === "signin" && h("a", { class: "card note", href: "#/settings" }, "Sharing is paused. Tap here to sign in again."),
     calendar.leftovers((id) => !!store.get(id)).map(leftoverCard),
     hasDoctors
       ? h("a", { class: "btn main", href: "#/schedule" }, "Schedule a visit")
-      : h("div", { class: "card" }, h("p", {}, "Start by adding a doctor. Then this app can show the days the bus goes to that office."),
-        h("a", { class: "btn main", href: "#/doctor/new" }, "Add a doctor")),
+      : h("a", { class: "btn main", href: "#/doctor/new" }, "Add a doctor"),
     hasDoctors && h("h2", {}, "Coming up"),
     hasDoctors && (next.length ? next.map(visitCard) : h("p", { class: "soft" }, "No visits scheduled.")),
     past.length > 0 && h("details", {}, h("summary", { class: "back" }, `Past visits (${past.length})`), past.map(visitCard)),
