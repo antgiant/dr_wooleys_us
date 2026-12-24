@@ -972,15 +972,22 @@ async function checkWaiting() {
   if (free && waiting === w) { setWaiting(null); showReady(w); }
 }
 
-/** What would be lost by leaving this page now, asked as a question. Empty when there is nothing. */
+/** What to ask before leaving a page with something unfinished: [note, button to stay, button to leave], or null. */
 function unfinished() {
-  if (route()[0] === "cancel") return "This visit is not cancelled yet. Leave it on the list?";
-  if (pick.time) return "This visit is not saved yet. Leave without saving it?";
-  return view.querySelector("form.unsaved") ? "Your changes are not saved yet. Leave without saving them?" : "";
+  if (route()[0] === "cancel") return ["This visit is not cancelled yet.", "Go Back", "Keep the Visit"];
+  return pick.time || view.querySelector("form.unsaved") ? ["You're not finished yet.", "Keep Going", "Don't Save"] : null;
 }
-const doneButton = () => h("button", {
-  class: "done", type: "button", onclick: () => { const ask = unfinished(); if (!ask || confirm(ask)) go("#/"); },
-}, "Done");
+function done() {
+  const ask = unfinished();
+  if (!ask) return go("#/");
+  const [note, stay, leave] = ask;
+  const box = h("dialog", { onclose: () => box.remove() }, h("p", {}, note),
+    h("button", { class: "main", type: "button", onclick: () => box.close() }, stay),
+    h("button", { class: "stop", type: "button", onclick: () => { box.close(); go("#/"); } }, leave));
+  view.append(box);
+  box.showModal();
+}
+const doneButton = () => h("button", { class: "done", type: "button", onclick: done }, "Done");
 
 function render(stay = false) {
   const at = route();

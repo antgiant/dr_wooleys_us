@@ -35,6 +35,10 @@ p { margin: .5rem 0; }
 .btn.call { flex-direction: column; line-height: 1.25; } .btn .number { font-weight: 400; }
 .btn.stop, button.stop { color: var(--stop); border-color: var(--stop); }
 button.done { min-height: 4.2rem; margin-top: 1.6rem; font-size: 1.5rem; font-weight: 750; color: var(--card); background: var(--ink); border-color: var(--ink); }
+dialog { width: min(26rem, calc(100% - 2rem)); padding: 1.4rem 1.2rem .8rem; color: var(--ink); background: var(--card); border: .25rem solid var(--bus); border-radius: .9rem; }
+dialog::backdrop { background: #000a; }
+dialog p { margin: 0 0 1.2rem; font-size: 1.6rem; font-weight: 700; line-height: 1.3; text-align: center; }
+dialog button { min-height: 4rem; font-size: 1.35rem; }
 button:disabled { opacity: .55; }
 :focus-visible { outline: 3px solid var(--bus); outline-offset: 2px; box-shadow: 0 0 0 2px var(--ink); }
 main:focus-visible { outline: none; box-shadow: none; }
