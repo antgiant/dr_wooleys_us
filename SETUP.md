@@ -6,6 +6,8 @@
 2. At the DNS provider for `wooleys.us`, add a `CNAME` record: name `dr`, value `antgiant.github.io`.
 3. When GitHub shows the certificate is ready, turn on **Enforce HTTPS**.
 
+After each change, raise the number in both `sw.js` and `js/config.js`. Open apps then move to the new version by themselves, and Settings shows the number at the bottom.
+
 ## The calendar shortcut
 
 The app runs a shortcut named exactly **Doctor Visit Calendar**. iPhones only accept shortcut files signed on a Mac:
