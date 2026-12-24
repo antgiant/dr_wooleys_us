@@ -3,7 +3,7 @@ import {
   DAY_NAMES, DEFAULT_SCHEDULE, areaFromAddress, areasOf, firstRideDay, holidayOn, readyBy, ridesFor, timesOn, toDate, toTime, toYmd, versionOn,
 } from "./schedule.js";
 import { createStore, exportText, newId, parseExport } from "./store.js";
-import { AT_HOME, atHome, createCalendarLog, eventFor, icsFor, hasRide, niceTime, outFront, removeLink, rideKey, setLink, rideEmail } from "./calendar.js";
+import { AT_HOME, atHome, createCalendarLog, eventFor, icsFor, hasRide, niceTime, outFront, removeLink, rideKey, setLink, streetOf, rideEmail } from "./calendar.js";
 import { createCloud } from "./cloud.js";
 import { TOUCH_MS, createEdits } from "./edits.js";
 import { labsToAdd } from "./labs.js";
@@ -399,6 +399,8 @@ function home() {
 
 /** The first office in a doctor's list is the usual one. With a visit, choosing a time changes that visit instead of adding one. */
 const officeHref = (d, o, visitId) => `#/schedule/doctor/${d.id}/${o.id}${visitId ? `/${visitId}` : ""}`;
+/** The office a visit is at. Home stays home, also when its address was added or changed since. */
+const officeOf = (d, v) => d.offices.find((o) => o.address === v.address) || (atHome(v) ? d.offices.find(atHome) : undefined);
 const officesHref = (d, visitId) => `#/schedule/offices/${d.id}${visitId ? `/${visitId}` : ""}`;
 /** What a doctor is called on screen: the practice stands in when there is no doctor's name. */
 const titleOf = (d) => d.name || d.practice || "";
@@ -450,7 +452,7 @@ function chooseOffice(docId, visitId) {
   const d = store.get(docId);
   const v = visitId && store.get(visitId);
   if (!d || (visitId && !v)) return home();
-  const current = v ? d.offices.find((o) => o.address === v.address)?.id : pick.office;
+  const current = v ? officeOf(d, v)?.id : pick.office;
   const choose = (o) => {
     if (!v) return go(officeHref(d, o));
     if (!v.special && !atHome(o) && !busCanMake(o.area, v)) return go(officeHref(d, o, v.id));
@@ -479,7 +481,7 @@ function chooseOffice(docId, visitId) {
     h("h1", {}, `Which ${titleOf(d)} office?`),
     d.offices.map((o, i) => h("button", { type: "button", class: "card office", "aria-pressed": String(o.id === current), onclick: () => choose(o) },
       h("strong", {}, i ? atHome(o) ? AT_HOME : o.area === "none" ? "Another office" : o.area : "Usual office"),
-      !(i && atHome(o)) && h("span", { class: "address" }, o.address),
+      h("span", { class: "address" }, i ? streetOf(o) : o.address),
       h("span", { class: `choose ${o.id === current ? "ready" : ""}` },
         h("span", { class: "box", "aria-hidden": "true" }, o.id === current ? "✓" : ""), o.id === current ? "Selected office" : "Use this office"),
       v && !v.special && !atHome(o) && o.id !== current && !busCanMake(o.area, v) && h("span", { class: "note" }, "The bus can't go there at this visit's day and time. You would pick a new time."))),
@@ -620,7 +622,7 @@ function confirmVisit(d, o, old) {
     h("div", { class: "card" },
       h("p", { class: "when" }, longDate(pick.day), h("br"), niceTime(pick.time)),
       h("p", {}, h("strong", {}, titleOf(d)), h("span", { class: "kind" }, d.specialty), practiceOf(d)),
-      !atHome(o) && h("p", { class: "address" }, o.address),
+      h("p", { class: "address" }, streetOf(o)),
       readyLine({ date: pick.day, time: pick.time, address: o.address, special: pick.special })),
     h("label", {}, "Who is this visit for?",
       h("input", { name: "patient", autocomplete: "off", autocapitalize: "words", value: pick.patient, oninput: (e) => { pick.patient = e.target.value; } })),
@@ -649,7 +651,7 @@ function visitPage(id) {
   const past = isPast(v);
   const inCalendar = calendar.state(v);
   const d = store.get(v.doctorId);
-  const office = d?.offices.find((o) => o.address === v.address);
+  const office = d && officeOf(d, v);
   const changeTime = office && { d, o: office };
   return [
     back("#/", "Visits"),
@@ -657,7 +659,7 @@ function visitPage(id) {
     h("p", { class: "under" }, v.specialty, v.patient && [h("br"), `For ${v.patient}`]),
     h("div", { class: "card" },
       h("p", { class: "when" }, longDate(v.date), h("br"), niceTime(v.time)),
-      h("p", { class: "address" }, [v.practice, !atHome(v) && v.address].filter(Boolean).join("\n")),
+      h("p", { class: "address" }, [v.practice, streetOf(v)].filter(Boolean).join("\n")),
       !past && readyLine(v),
       stranded(v) && strandedNote(),
       callButton(v.phone, "Call the Doctor's Office")),
@@ -770,9 +772,9 @@ function doctorDetails(id) {
   ];
 }
 
+const placeOf = (isHome, address, area) => (isHome ? { address: [AT_HOME, address].filter(Boolean).join("\n"), area: "home" } : { address, area });
 const readOffice = (f) => ({
-  id: f.dataset.office, ...(f.querySelector("[name=home]").checked ? { address: AT_HOME, area: "home" }
-    : { address: f.querySelector("[name=address]").value.trim(), area: f.querySelector("[name=area]").value }), phone: f.querySelector("[name=phone]").value.trim(),
+  id: f.dataset.office, ...placeOf(f.querySelector("[name=home]").checked, f.querySelector("[name=address]").value.trim(), f.querySelector("[name=area]").value), phone: f.querySelector("[name=phone]").value.trim(),
 });
 /** The browser checks for empty boxes; this also catches ones holding only spaces. */
 function filledIn(form) {
@@ -782,7 +784,7 @@ function filledIn(form) {
 }
 
 function officeFields(o, n, title = n ? "Another office" : "Usual office") {
-  if (atHome(o)) return officeFields({ id: o.id, phone: o.phone, home: true }, n, title);
+  if (atHome(o)) return officeFields({ id: o.id, phone: o.phone, address: streetOf(o), home: true }, n, title);
   const areas = areasOf(bus());
   const gone = o.area && o.area !== "none" && !areas.includes(o.area); // set up under another schedule
   const area = h("select", { name: "area", required: true },
@@ -796,15 +798,16 @@ function officeFields(o, n, title = n ? "Another office" : "Usual office") {
     oninput: () => { if (!chosen) area.value = areaFromAddress(areas, address.value); },
   });
   address.value = o.address || "";
-  const place = h("div", {}, h("label", {}, "Address", address),
-    h("label", {}, "Area on the bus schedule", h("small", {}, "This decides which days the bus can go."), area));
-  const isHome = h("input", { type: "checkbox", name: "home", checked: !!o.home, onchange: () => showPlace() });
-  const showPlace = () => { place.hidden = isHome.checked; address.required = area.required = !isHome.checked; };
-  showPlace();
+  const optional = h("small", {}, "You can leave this empty");
+  const areaRow = h("label", {}, "Area on the bus schedule", h("small", {}, "This decides which days the bus can go."), area);
+  const isHome = h("input", { type: "checkbox", name: "home", checked: !!o.home, onchange: () => showHome() });
+  const showHome = () => { areaRow.hidden = isHome.checked; optional.hidden = !isHome.checked; address.required = area.required = !isHome.checked; };
+  showHome();
   const box = h("fieldset", { "data-office": o.id || newId() },
     h("legend", {}, title),
     h("label", { class: "choose" }, isHome, h("span", { class: "box", "aria-hidden": "true" }, "✓"), "Visits are at home"),
-    place,
+    h("label", {}, "Address", optional, address),
+    areaRow,
     h("label", {}, "Phone", h("input", { name: "phone", type: "tel", required: true, autocomplete: "off", value: o.phone || "" })),
     n > 0 && h("button", {
       type: "button", onclick: () => {

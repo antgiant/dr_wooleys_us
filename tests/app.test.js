@@ -72,6 +72,9 @@ test("shortcut link carries the event, with the right offset after the clocks ch
   const home = eventFor({ ...visit, patient: "Pat", address: "At Home" }, BUS);
   assert.deepEqual([home.title, home.start.toISOString()], ["Pat: At Home, Dr. O'Neil & Sons 10:15", "2027-03-15T14:15:00.000Z"]);
   assert.doesNotMatch(home.notes, /bus|false/);
+  assert.equal(home.location, "At Home");
+  const street = eventFor({ ...visit, address: "At Home\n1 Test St" }, BUS);
+  assert.deepEqual([street.title, street.location], ["At Home, Dr. O'Neil & Sons 10:15", "1 Test St"]);
   assert.match(p.notes, /9:15 AM/);
   assert.equal(p.action, "set");
   assert.ok(p.notes.includes(p.code), "the shortcut finds the event by the code in its notes");

@@ -6,9 +6,11 @@ export const niceTime = (t) => {
   return `${h % 12 || 12}:${t.slice(3, 5)} ${h < 12 ? "AM" : "PM"}`;
 };
 
-/** The address of an office, and of a visit there, when the doctor or nurse comes to the person's own home. */
+/** The first line of the address of an office, and of a visit there, when the doctor or nurse comes to the person's own home. */
 export const AT_HOME = "At Home";
-export const atHome = (x) => x.address === AT_HOME;
+export const atHome = (x) => x.address?.split("\n")[0] === AT_HOME;
+/** An address without that line. */
+export const streetOf = (x) => (atHome(x) ? x.address.slice(AT_HOME.length).trim() : x.address);
 /** What visit.ride holds once the facility agreed to take a visit outside the bus schedule: only good for this day, time and place. */
 export const rideKey = (v) => `${v.date}|${v.time}|${v.address}`;
 export const hasRide = (v) => !v.special || v.ride === rideKey(v);
@@ -30,7 +32,7 @@ export function eventFor(visit, bus, minutes = 60) {
     start: ready,
     end: new Date(visitStart.getTime() + minutes * 60e3),
     alert: new Date(ready.getTime() - 60 * 60e3),
-    location: visit.address,
+    location: streetOf(visit) || AT_HOME,
     notes: [front && `Be out front for the bus by ${niceTime(toTime(front))}.`, `Appointment at ${niceTime(visit.time)}.`, visit.specialty, visit.practice, visit.phone && `Office phone: ${visit.phone}`, `Visit code: ${visit.id}`].filter(Boolean).join("\n"),
   };
 }
