@@ -379,6 +379,12 @@ let removing = ""; // the cancelled visit whose calendar event was just sent for
 /** A cancelled visit that is still on this phone's calendar, or that the front desk still expects. */
 function cancelledCard({ id, title, date, time, onCalendar, untold }) {
   const tapped = removing === id;
+  const leftToDo = [untold && "The front desk has not been told that this ride is cancelled.", onCalendar && "This visit may still be on your calendar."].filter(Boolean).join(" ");
+  const remove = () => {
+    attempt(() => { store.remove(`steps-${id}`); calendar.forget(id); return true; });
+    if (question?.removed === id || (question && !question.visit && question.cancelled?.includes(id))) ask(null);
+    render(true);
+  };
   return h("section", { class: "card" },
     h("p", { class: "when" }, "Cancelled visit"),
     h("p", {}, h("strong", {}, title), `${longDate(date)}, ${niceTime(time)}`),
@@ -387,7 +393,8 @@ function cancelledCard({ id, title, date, time, onCalendar, untold }) {
       class: `btn ${tapped ? "" : "main"}`, href: removeLink(CONFIG.shortcutName, id),
       onclick: () => setTimeout(() => { removing = id; render(true); }, 800),
     }, tapped ? "Try Again" : "Remove from Calendar"),
-    h("button", { class: tapped ? "main" : "", type: "button", onclick: () => { attempt(() => calendar.forget(id)); removing = ""; render(true); } }, "It's Off My Calendar")]);
+    h("button", { class: tapped ? "main" : "", type: "button", onclick: () => { attempt(() => calendar.forget(id)); removing = ""; render(true); } }, "It's Off My Calendar")],
+    h("button", { class: "stop", type: "button", onclick: () => askFirst(leftToDo, "Keep It", "Delete", remove) }, "Delete"));
 }
 function cancelledCards() {
   const cards = new Map(calendar.leftovers((id) => !!store.get(id)).map((e) => [e.id, { ...e, onCalendar: true }]));
@@ -1168,10 +1175,13 @@ function unfinished() {
 function done() {
   const ask = unfinished();
   if (!ask) return go("#/");
-  const [note, stay, leave] = ask;
+  askFirst(...ask, () => go("#/"));
+}
+/** Asks before something that would lose work or a reminder. `then` runs only if the person taps `leave`. */
+function askFirst(note, stay, leave, then) {
   const box = h("dialog", { onclose: () => box.remove() }, h("p", {}, note),
     h("button", { class: "main", type: "button", onclick: () => box.close() }, stay),
-    h("button", { class: "stop", type: "button", onclick: () => { box.close(); go("#/"); } }, leave));
+    h("button", { class: "stop", type: "button", onclick: () => { box.close(); then(); } }, leave));
   view.append(box);
   box.showModal();
 }
