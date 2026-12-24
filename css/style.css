@@ -73,7 +73,6 @@ fieldset input, fieldset select, fieldset textarea { background: var(--bg); }
 legend { float: left; width: 100%; font-size: 1.15rem; font-weight: 700; padding-top: .8rem; } legend + * { clear: both; }
 
 .choose { display: flex; align-items: center; gap: .7rem; min-height: 3.1rem; margin: .7rem 0; padding: .55rem .8rem; border-radius: .6rem; position: relative; font-weight: 650; }
-.choose:not(.ready) { border: 2px solid var(--line); }
 .choose input { position: absolute; inset: 0; opacity: 0; margin: 0; height: 100%; cursor: pointer; }
 .choose .box { flex: none; width: 1.8rem; height: 1.8rem; display: grid; place-items: center; border: .15rem solid currentColor; border-radius: .35rem; font-size: 1.3rem; font-weight: 800; line-height: 1; }
 .choose:focus-within { outline: 3px solid var(--go); outline-offset: 2px; }
