@@ -46,7 +46,7 @@ export function createStore(storage) {
     doctors: () => list("doctor").sort((a, b) => a.specialty.localeCompare(b.specialty) || (a.name || a.practice || "").localeCompare(b.name || b.practice || "")),
     visits: () => list("visit").sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)),
     get: (id) => (records[id] && !records[id].deleted ? records[id] : undefined),
-    settings: () => ({ visitMinutes: 60, ...records.settings }),
+    settings: () => ({ rider: "", visitMinutes: 60, ...records.settings }),
     /** Every schedule, the built-in one included until an edited copy replaces it. */
     schedules() {
       const mine = list("schedule");
@@ -57,8 +57,11 @@ export function createStore(storage) {
       const all = this.schedules();
       return all.find((s) => s.id === this.settings().scheduleId) || all.find((s) => s.id === DEFAULT_SCHEDULE.id);
     },
-    /** The front desk's phone number at a schedule's place. Older copies of the app kept one number, for the built-in schedule. */
-    frontDesk: (scheduleId) => (records[`desk-${scheduleId}`] || (scheduleId === DEFAULT_SCHEDULE.id && { phone: records.settings?.frontDesk }) || {}).phone || "",
+    /** The front desk at a schedule's place: { phone, email }. Older copies of the app kept one number, for the built-in schedule. */
+    frontDesk(scheduleId) {
+      const desk = records[`desk-${scheduleId}`] || (scheduleId === DEFAULT_SCHEDULE.id && { phone: records.settings?.frontDesk }) || {};
+      return { phone: desk.phone || "", email: desk.email || "" };
+    },
     put(record) {
       const updatedAt = Math.max(Date.now(), (records[record.id]?.updatedAt || 0) + 1);
       const before = records;

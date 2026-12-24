@@ -29,6 +29,20 @@ export function eventFor(visit, bus, minutes = 60) {
   };
 }
 
+/** The email that asks the front desk for a ride. It opens in the phone's mail app, to change or send from there. */
+export function rideEmail(to, visit, { rider = "", changed = false } = {}) {
+  const day = toDate(visit.date).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+  const subject = `${changed ? "Changed doctor ride" : "Doctor ride"}: ${day} at ${niceTime(visit.time)}`;
+  const body = [
+    "Hello,", "",
+    changed ? "My doctor visit has changed. Please replace my earlier ride with this one:" : "Please reserve a ride to my doctor visit:", "",
+    rider ? `Name: ${rider}` : null, `Day: ${day}`, `Appointment time: ${niceTime(visit.time)}`, `Doctor: ${visit.doctorName} (${visit.specialty})`,
+    visit.practice ? `Practice: ${visit.practice}` : null, `Address: ${visit.address.replace(/\s*\n\s*/g, ", ")}`, visit.phone ? `Office phone: ${visit.phone}` : null, "",
+    "Please let me know that the ride is set.", "", "Thank you", rider || null,
+  ].filter((line) => line !== null).join("\r\n");
+  return `mailto:${encodeURIComponent(to).replace(/%40/g, "@")}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
 const runShortcut = (name, data) =>
   `shortcuts://run-shortcut?name=${encodeURIComponent(name)}&input=text&text=${encodeURIComponent(JSON.stringify(data))}`;
 

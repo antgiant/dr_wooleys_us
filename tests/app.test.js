@@ -261,12 +261,12 @@ const { LABS, labsToAdd } = await import("../js/labs.js");
 test("each schedule has its own front desk number", () => {
   const s = createStore(memory());
   s.put({ id: "settings", kind: "settings", frontDesk: "407-555-0100" }); // saved by an older copy of the app
-  assert.equal(s.frontDesk(BUS.id), "407-555-0100");
-  assert.equal(s.frontDesk("other"), "");
+  assert.equal(s.frontDesk(BUS.id).phone, "407-555-0100");
+  assert.deepEqual(s.frontDesk("other"), { phone: "", email: "" });
   s.put({ id: "desk-other", kind: "desk", phone: "407-555-0199" });
   s.put({ id: `desk-${BUS.id}`, kind: "desk", phone: "" });
-  assert.equal(s.frontDesk("other"), "407-555-0199");
-  assert.equal(s.frontDesk(BUS.id), "", "clearing it does not bring the old one back");
+  assert.equal(s.frontDesk("other").phone, "407-555-0199");
+  assert.equal(s.frontDesk(BUS.id).phone, "", "clearing it does not bring the old one back");
 });
 test("lab offices are offered once, and join a lab someone already typed in", () => {
   const { offices } = LABS[BUS.id];
@@ -292,4 +292,18 @@ test("the version number is the same everywhere", async () => {
   const { readFile } = await import("node:fs/promises");
   const { CONFIG } = await import("../js/config.js");
   assert.match(await readFile(new URL("../sw.js", import.meta.url), "utf8"), new RegExp(`"doctor-visits-${CONFIG.version}"`));
+});
+
+const { rideEmail } = await import("../js/calendar.js");
+test("the front desk email has what they need to book the ride", () => {
+  const v = { id: "v", doctorName: "Dr. A & B", specialty: "Eyes", practice: "Sample Eye Center", date: "2027-01-04", time: "10:15", address: "1 Test St\nLongwood, FL", phone: "407-555-0102" };
+  const url = new URL(rideEmail("desk@example.com", v, { rider: "Pat Sample, Apt 1" }));
+  assert.equal(url.pathname, "desk@example.com");
+  assert.equal(url.searchParams.get("subject"), "Doctor ride: Monday, January 4, 2027 at 10:15 AM");
+  assert.equal(url.searchParams.get("body"), ["Hello,", "", "Please reserve a ride to my doctor visit:", "", "Name: Pat Sample, Apt 1", "Day: Monday, January 4, 2027",
+    "Appointment time: 10:15 AM", "Doctor: Dr. A & B (Eyes)", "Practice: Sample Eye Center", "Address: 1 Test St, Longwood, FL", "Office phone: 407-555-0102", "",
+    "Please let me know that the ride is set.", "", "Thank you", "Pat Sample, Apt 1"].join("\r\n"));
+  const changed = new URL(rideEmail("desk@example.com", { ...v, practice: "" }, { changed: true }));
+  assert.match(changed.searchParams.get("subject"), /^Changed doctor ride/);
+  assert.doesNotMatch(changed.searchParams.get("body"), /Name:|Practice:|undefined|\r\n\r\n\r\n/);
 });
