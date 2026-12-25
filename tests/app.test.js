@@ -383,3 +383,24 @@ Pat Sample, Apt 1`);
   assert.match(same.body, /Nothing has changed[^]*outside the regular bus schedule/);
   assert.doesNotMatch(same.body, /\*\*\*|accommodate|undefined|null/);
 });
+
+const { doctorsIn, sameDoctor } = await import("../js/contacts.js");
+test("doctors are read from a contacts file, wherever the details were typed", () => {
+  const card = (...lines) => ["BEGIN:VCARD", "VERSION:3.0", ...lines, "END:VCARD"].join("\r\n");
+  const areaOf = (city) => areaFromAddress(areasOf(BUS), city);
+  const [heart, hand, past, clinic, bare] = doctorsIn([
+    card("N:Sample;Dr Ann;;;", "FN:Dr Ann Sample", "ORG:Cardiologist - FAX 407-555-0109;", "TEL;type=CELL;type=pref:(407) 555-0101",
+      "ADR;type=HOME;type=pref:;;1 Sanford Ave;Longwood;FL;32750;United States", "ADR;type=HOME:;;1 Sanford Ave\\nSuite 2;Longwood;FL;32750;United States", "NOTE:Lee likes the parking"),
+    card("FN:Dr Bo Sample", "ORG:Sample Hand Surgery\\, Inc.;", "TEL;type=WORK;type=FAX;type=pref:407-555-0110", "TEL;type=WORK;type=VOICE:407-555-01", " 02", "item1.ADR:;;2 Test St;Tampa;FL;33601;United States"),
+    card("FN:Dr Cy Sample", "TEL:407-555-0103", "NOTE:Eye dr (not current)"),
+    card("FN:Sample Imaging", "ORG:Sample Imaging;"),
+    card("TEL:407-555-0104"),
+  ].join("\r\n"), areaOf);
+  assert.deepEqual(heart, { name: "Dr Ann Sample", practice: "", specialty: "Cardiologist", offices: [{ address: "1 Sanford Ave\nSuite 2\nLongwood, FL 32750", area: "Longwood", phone: "(407) 555-0101" }], current: true });
+  assert.deepEqual([hand.practice, hand.specialty, hand.offices[0].phone, hand.offices[0].area], ["Sample Hand Surgery, Inc.", "Hand Surgeon", "407-555-0102", "none"]);
+  assert.deepEqual([past.specialty, past.current, past.offices[0].phone], ["Eye Doctor", false, "407-555-0103"]);
+  assert.deepEqual([clinic.name, clinic.practice, clinic.specialty], ["", "Sample Imaging", "Imaging"]);
+  assert.equal(bare, undefined);
+  assert.deepEqual(doctorsIn("not a contacts file"), []);
+  assert.ok(sameDoctor({ name: "Dr. Ann Sample" }, heart) && !sameDoctor(hand, heart));
+});

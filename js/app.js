@@ -7,6 +7,7 @@ import { AT_HOME, atHome, createCalendarLog, eventFor, icsFor, hasRide, niceTime
 import { createCloud } from "./cloud.js";
 import { TOUCH_MS, createEdits } from "./edits.js";
 import { labsToAdd } from "./labs.js";
+import { doctorsIn, sameDoctor } from "./contacts.js";
 
 const store = createStore(localStorage);
 const cloud = createCloud(store, () => { if (["", "settings"].includes(route()[0])) refresh(); });
@@ -776,7 +777,69 @@ function doctors() {
       h("strong", {}, titleOf(d)), practiceOf(d) && h("span", {}, practiceOf(d)), h("span", { class: "kind" }, d.specialty)))),
     !list.length && h("p", { class: "kind" }, "No doctors yet."),
     lab && h("button", { type: "button", onclick: () => { if (attempt(() => store.put(lab))) render(true); } }, "Add Nearby Quest Labs"),
+    h("a", { class: "btn", href: "#/import" }, "Add from a Contacts File"),
   ];
+}
+
+let incoming = null; // the doctors read from a contacts file, while someone picks which to add
+/** Adds doctors from the contacts of a phone. Nothing is saved until they are picked. */
+function importPage() {
+  const problem = h("p", { class: "error", role: "alert" });
+  const file = h("input", {
+    type: "file", accept: ".vcf,text/vcard,text/x-vcard", hidden: true, onchange: async () => {
+      const read = doctorsIn(await file.files[0].text(), (city) => areaFromAddress(areasOf(bus()), city));
+      if (!read.length) { problem.textContent = "There are no contacts in that file."; return; }
+      incoming = read;
+      render();
+    },
+  });
+  const top = [back("#/doctors", "Doctors"), h("h1", {}, "Add from contacts")];
+  if (!incoming) {
+    return [...top, h("p", {}, "In Contacts, share the doctors and choose Save to Files. Then pick that file here."),
+      problem, h("button", { class: "main", type: "button", onclick: () => file.click() }, "Choose the File"), file];
+  }
+  const button = h("button", { class: "main" });
+  const rows = [];
+  const count = () => {
+    const n = rows.filter((r) => r.box.checked).length;
+    button.textContent = n ? `Add ${n} ${n === 1 ? "Doctor" : "Doctors"}` : "Add Doctors";
+    button.disabled = !n;
+  };
+  const row = (d) => {
+    const specialty = h("input", { autocomplete: "off", autocapitalize: "words", value: d.specialty });
+    const more = h("label", {}, "Specialty", specialty);
+    const show = () => { more.hidden = !box.checked; specialty.required = box.checked; };
+    const box = h("input", { type: "checkbox", checked: d.current, onchange: () => { show(); count(); } });
+    show();
+    rows.push({ d, box, specialty });
+    return h("div", { class: "card" }, h("label", { class: "choose" }, box, h("span", { class: "box", "aria-hidden": "true" }, "✓"), titleOf(d)),
+      h("p", { class: "address" }, [practiceOf(d), ...d.offices.map((o) => o.address), d.offices[0].phone].filter(Boolean).join("\n")), more);
+  };
+  const isNew = (d) => !store.doctors().some((x) => sameDoctor(x, d));
+  const near = (d) => d.offices.some((o) => o.area !== "none");
+  const group = (title, list) => list.length > 0 && [h("h2", {}, title), list.map(row)];
+  const fresh = incoming.filter(isNew);
+  const known = incoming.length - fresh.length;
+  const form = h("form", {
+    class: "unsaved",
+    onsubmit: (e) => {
+      e.preventDefault();
+      if (!filledIn(form)) return;
+      const saved = attempt(() => {
+        for (const { d, box, specialty } of rows) {
+          if (box.checked) store.put({ id: newId(), kind: "doctor", name: d.name, practice: d.practice, specialty: specialty.value.trim(), offices: d.offices.map((o) => ({ id: newId(), ...o })) });
+        }
+        return true;
+      });
+      if (saved) { incoming = null; go("#/doctors"); }
+    },
+  },
+    group("On the bus schedule", fresh.filter((d) => d.current && near(d))),
+    group("Where the bus doesn't go", fresh.filter((d) => d.current && !near(d))),
+    group("Noted as not current", fresh.filter((d) => !d.current)),
+    fresh.length > 0 && button);
+  count();
+  return [...top, h("p", {}, "Check the ones to add."), known > 0 && h("p", { class: "note" }, `${known} already in your list ${known === 1 ? "is" : "are"} left out.`), form];
 }
 
 /** Everything about one doctor. */
@@ -1202,15 +1265,16 @@ function render(stay = false) {
   const at = route();
   const [a = "", b = "", c = "", d = "", e = ""] = at;
   if (a !== "schedule") pick = {};
+  if (a !== "import") incoming = null;
   if (a !== "settings") message = "";
   if (a) confirmed = null;
   const target = cloud.folder() ? editing(at) : null;
   if (!target && gate) letGo();
   const page = (target && holdEditor(target)) || (a === "schedule" ? (b === "kind" ? chooseDoctor(c) : b === "doctor" ? chooseTime(c, d, e) : b === "offices" ? chooseOffice(c, d) : specialties())
-    : a === "visit" ? visitPage(b) : a === "doctors" ? (b ? doctorDetails(b) : doctors()) : a === "doctor" ? doctorPage(b) : a === "settings" ? settings()
+    : a === "visit" ? visitPage(b) : a === "doctors" ? (b ? doctorDetails(b) : doctors()) : a === "import" ? importPage() : a === "doctor" ? doctorPage(b) : a === "settings" ? settings()
       : a === "schedules" ? (b ? schedulePage(b, c) : schedules()) : a === "finish" ? finishPage(b) : a === "desk" ? deskPage(b) : a === "cancel" ? cancelPage(b) : a === "name" ? namePage(b) : home());
   view.replaceChildren(...page.flat(Infinity).filter(Boolean), ...(a ? [doneButton()] : []));
-  const tab = a === "doctors" || a === "doctor" ? "#/doctors" : a === "settings" || a === "schedules" ? "#/settings" : "#/";
+  const tab = ["doctors", "doctor", "import"].includes(a) ? "#/doctors" : a === "settings" || a === "schedules" ? "#/settings" : "#/";
   document.querySelectorAll("#tabs a").forEach((el) => (el.getAttribute("href") === tab ? el.setAttribute("aria-current", "page") : el.removeAttribute("aria-current")));
   if (!stay) { window.scrollTo(0, 0); view.focus({ preventScroll: true }); }
 }
