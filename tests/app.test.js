@@ -384,7 +384,7 @@ Pat Sample, Apt 1`);
   assert.doesNotMatch(same.body, /\*\*\*|accommodate|undefined|null/);
 });
 
-const { doctorsIn, sameDoctor } = await import("../js/contacts.js");
+const { additionsIn, doctorsIn, fixesFor, newVisits, sameDoctor } = await import("../js/contacts.js");
 test("doctors are read from a contacts file, wherever the details were typed", () => {
   const card = (...lines) => ["BEGIN:VCARD", "VERSION:3.0", ...lines, "END:VCARD"].join("\r\n");
   const areaOf = (city) => areaFromAddress(areasOf(BUS), city);
@@ -403,4 +403,17 @@ test("doctors are read from a contacts file, wherever the details were typed", (
   assert.equal(bare, undefined);
   assert.deepEqual(doctorsIn("not a contacts file"), []);
   assert.ok(sameDoctor({ name: "Dr. Ann Sample" }, heart) && !sameDoctor(hand, heart));
+});
+
+test("a prepared list adds only what is missing and leaves later changes alone", () => {
+  assert.equal(additionsIn("BEGIN:VCARD"), null);
+  assert.equal(additionsIn(JSON.stringify({ app: "doctor-visits", records: {} })), null, "a copy is not a list to add");
+  const list = additionsIn(JSON.stringify({ app: "doctor-visits", additions: { fixes: [{ doctor: "Dr Ann Sample", field: "practice", from: "Old", to: "New" }], visits: [{ id: "v1", doctor: "Dr Ann Sample", date: "2027-01-06", time: "10:00" }] } }));
+  assert.deepEqual(list.doctors, []);
+  const ann = { id: "a", name: "Dr. Ann Sample", practice: "Old" };
+  assert.deepEqual(fixesFor(list.fixes, [ann]).map((f) => [f.doctor.id, f.to]), [["a", "New"]]);
+  assert.deepEqual(fixesFor(list.fixes, [{ ...ann, practice: "Mine" }]), []);
+  assert.equal(newVisits(list.visits, []).length, 1);
+  assert.equal(newVisits(list.visits, [{ id: "x", doctorName: "Dr. Ann Sample", date: "2027-01-06", time: "09:30" }]).length, 0);
+  assert.equal(newVisits(list.visits, [{ id: "x", doctorName: "Dr. Ann Sample", date: "2027-01-07", time: "10:00" }]).length, 1);
 });

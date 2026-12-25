@@ -7,7 +7,7 @@ import { AT_HOME, atHome, createCalendarLog, eventFor, icsFor, hasRide, niceTime
 import { createCloud } from "./cloud.js";
 import { TOUCH_MS, createEdits } from "./edits.js";
 import { labsToAdd } from "./labs.js";
-import { doctorsIn, sameDoctor } from "./contacts.js";
+import { additionsIn, doctorsIn, fixesFor, newVisits, sameDoctor } from "./contacts.js";
 
 const store = createStore(localStorage);
 const cloud = createCloud(store, () => { if (["", "settings"].includes(route()[0])) refresh(); });
@@ -777,67 +777,88 @@ function doctors() {
       h("strong", {}, titleOf(d)), practiceOf(d) && h("span", {}, practiceOf(d)), h("span", { class: "kind" }, d.specialty)))),
     !list.length && h("p", { class: "kind" }, "No doctors yet."),
     lab && h("button", { type: "button", onclick: () => { if (attempt(() => store.put(lab))) render(true); } }, "Add Nearby Quest Labs"),
-    h("a", { class: "btn", href: "#/import" }, "Add from a Contacts File"),
+    h("a", { class: "btn", href: "#/import" }, "Add from a File"),
   ];
 }
 
-let incoming = null; // the doctors read from a contacts file, while someone picks which to add
-/** Adds doctors from the contacts of a phone. Nothing is saved until they are picked. */
+let incoming = null; // { doctors, fixes, visits } read from a file, while someone picks which to add
+/** Adds doctors from a contacts file, or everything in a prepared list. Nothing is saved until it is picked. */
 function importPage() {
   const problem = h("p", { class: "error", role: "alert" });
   const file = h("input", {
-    type: "file", accept: ".vcf,text/vcard,text/x-vcard", hidden: true, onchange: async () => {
-      const read = doctorsIn(await file.files[0].text(), (city) => areaFromAddress(areasOf(bus()), city));
-      if (!read.length) { problem.textContent = "There are no contacts in that file."; return; }
+    type: "file", accept: ".vcf,text/vcard,text/x-vcard,.json,application/json", hidden: true, onchange: async () => {
+      const text = await file.files[0].text();
+      const read = additionsIn(text) || { doctors: doctorsIn(text, (city) => areaFromAddress(areasOf(bus()), city)), fixes: [], visits: [] };
+      if (!read.doctors.length && !read.visits.length) { problem.textContent = "There is nothing to add in that file."; return; }
       incoming = read;
       render();
     },
   });
-  const top = [back("#/doctors", "Doctors"), h("h1", {}, "Add from contacts")];
+  const top = [back("#/doctors", "Doctors"), h("h1", {}, "Add from a file")];
   if (!incoming) {
     return [...top, h("p", {}, "In Contacts, share the doctors and choose Save to Files. Then pick that file here."),
       problem, h("button", { class: "main", type: "button", onclick: () => file.click() }, "Choose the File"), file];
   }
-  const button = h("button", { class: "main" });
-  const rows = [];
+  const buttons = [h("button", { class: "main" }), h("button", { class: "main" })];
+  const doctorRows = [];
+  const visitRows = [];
+  const fixRows = [];
+  const picked = (rows) => rows.filter((r) => r.box.checked);
   const count = () => {
-    const n = rows.filter((r) => r.box.checked).length;
-    button.textContent = n ? `Add ${n} ${n === 1 ? "Doctor" : "Doctors"}` : "Add Doctors";
-    button.disabled = !n;
+    const words = [[doctorRows, "Doctor"], [visitRows, "Visit"], [fixRows, "Correction"]].map(([rows, one]) => [picked(rows).length, one]).filter(([n]) => n).map(([n, one]) => `${n} ${one}${n === 1 ? "" : "s"}`);
+    for (const b of buttons) { b.textContent = words.length ? `Add ${and(words)}` : "Nothing to Add"; b.disabled = !words.length; }
   };
-  const row = (d) => {
+  const row = (rows, item, title, lines, checked = true, more = null, show = () => {}) => {
+    const box = h("input", { type: "checkbox", checked, onchange: () => { show(box.checked); count(); } });
+    show(checked);
+    rows.push({ ...item, box });
+    return h("div", { class: "card" }, h("label", { class: "choose" }, box, h("span", { class: "box", "aria-hidden": "true" }, "✓"), title),
+      h("p", { class: "address" }, lines.filter(Boolean).join("\n")), more);
+  };
+  const doctorRow = (d) => {
     const specialty = h("input", { autocomplete: "off", autocapitalize: "words", value: d.specialty });
     const more = h("label", {}, "Specialty", specialty);
-    const show = () => { more.hidden = !box.checked; specialty.required = box.checked; };
-    const box = h("input", { type: "checkbox", checked: d.current, onchange: () => { show(); count(); } });
-    show();
-    rows.push({ d, box, specialty });
-    return h("div", { class: "card" }, h("label", { class: "choose" }, box, h("span", { class: "box", "aria-hidden": "true" }, "✓"), titleOf(d)),
-      h("p", { class: "address" }, [practiceOf(d), ...d.offices.map((o) => o.address), d.offices[0].phone].filter(Boolean).join("\n")), more);
+    return row(doctorRows, { d, specialty }, titleOf(d), [practiceOf(d), ...d.offices.map((o) => o.address), d.offices[0].phone], d.current, more,
+      (on) => { more.hidden = !on; specialty.required = on; });
   };
-  const isNew = (d) => !store.doctors().some((x) => sameDoctor(x, d));
   const near = (d) => d.offices.some((o) => o.area !== "none");
-  const group = (title, list) => list.length > 0 && [h("h2", {}, title), list.map(row)];
-  const fresh = incoming.filter(isNew);
-  const known = incoming.length - fresh.length;
+  const group = (title, list) => list.length > 0 && [h("h2", {}, title), list];
+  const fresh = incoming.doctors.filter((d) => !store.doctors().some((x) => sameDoctor(x, d)));
+  const past = fresh.filter((d) => !d.current);
+  const known = incoming.doctors.length - fresh.length;
+  const visits = newVisits(incoming.visits, store.visits()).filter((v) => !isPast(v));
+  const patient = h("input", { autocomplete: "off", autocapitalize: "words", value: usualPatient() });
+  const addDoctor = (d, specialty = d.specialty) => store.put({
+    id: d.id || newId(), kind: "doctor", name: d.name, practice: d.practice, specialty: specialty.trim(), offices: d.offices.map((o) => ({ id: newId(), ...o })),
+  });
+  const addVisit = ({ id, doctor, area, date, time }) => {
+    const named = (x) => sameDoctor(x, { name: doctor });
+    const d = store.doctors().find(named) || addDoctor(incoming.doctors.find(named));
+    const o = d.offices.find((x) => x.area === area) || d.offices[0];
+    store.put({ id, kind: "visit", doctorId: d.id, doctorName: titleOf(d), practice: practiceOf(d), specialty: d.specialty, address: o.address, phone: o.phone, date, time, patient: patient.value.trim() });
+  };
   const form = h("form", {
     class: "unsaved",
     onsubmit: (e) => {
       e.preventDefault();
       if (!filledIn(form)) return;
       const saved = attempt(() => {
-        for (const { d, box, specialty } of rows) {
-          if (box.checked) store.put({ id: newId(), kind: "doctor", name: d.name, practice: d.practice, specialty: specialty.value.trim(), offices: d.offices.map((o) => ({ id: newId(), ...o })) });
-        }
+        for (const { fix } of picked(fixRows)) store.put({ ...store.get(fix.doctor.id), [fix.field]: fix.to });
+        for (const { d, specialty } of picked(doctorRows)) addDoctor(d, specialty.value);
+        for (const { v } of picked(visitRows)) addVisit(v);
         return true;
       });
-      if (saved) { incoming = null; go("#/doctors"); }
+      if (saved) { incoming = null; go(picked(visitRows).length ? "#/" : "#/doctors"); }
     },
   },
-    group("On the bus schedule", fresh.filter((d) => d.current && near(d))),
-    group("Where the bus doesn't go", fresh.filter((d) => d.current && !near(d))),
-    group("Noted as not current", fresh.filter((d) => !d.current)),
-    fresh.length > 0 && button);
+    buttons[0],
+    group("Visits", visits.map((v) => row(visitRows, { v }, `${longDate(v.date)}, ${niceTime(v.time)}`, [v.doctor, v.area]))),
+    visits.length > 0 && h("label", {}, "Who are these visits for?", patient),
+    group("Corrections", fixesFor(incoming.fixes, store.doctors()).map((fix) => row(fixRows, { fix }, titleOf(fix.doctor), [`${fix.from}`, "changes to", fix.to]))),
+    group("On the bus schedule", fresh.filter((d) => d.current && near(d)).map(doctorRow)),
+    group("Where the bus doesn't go", fresh.filter((d) => d.current && !near(d)).map(doctorRow)),
+    past.length > 0 && h("details", {}, h("summary", { class: "back" }, `Noted as Not Current (${past.length})`), past.map(doctorRow)),
+    buttons[1]);
   count();
   return [...top, h("p", {}, "Check the ones to add."), known > 0 && h("p", { class: "note" }, `${known} already in your list ${known === 1 ? "is" : "are"} left out.`), form];
 }
@@ -994,7 +1015,9 @@ function settings() {
   const file = h("input", {
     type: "file", accept: ".json,application/json", hidden: true, onchange: async () => {
       try {
-        store.merge(parseExport(await file.files[0].text()));
+        const text = await file.files[0].text();
+        if (additionsIn(text)) { go("#/import"); incoming = additionsIn(text); return; }
+        store.merge(parseExport(text));
         message = "Copy loaded.";
       } catch (e) { message = e.message; }
       cloud.sync();

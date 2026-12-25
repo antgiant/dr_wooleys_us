@@ -69,3 +69,24 @@ export function doctorsIn(text, areaOf = () => "") {
 
 const nameKey = (d) => (d.name || d.practice || "").toLowerCase().replace(/\bdr\b|[^a-z]/g, "");
 export const sameDoctor = (a, b) => nameKey(a) === nameKey(b);
+
+/**
+ * A prepared list: doctors, corrections and visits in one file, to add to what is already in the app.
+ * { app, additions: { doctors: [{ id, name, practice, specialty, offices, current }],
+ *   fixes: [{ doctor, field, from, to }], visits: [{ id, doctor, area, date, time }] } }, where `doctor` is a name.
+ * Returns null for any other file.
+ */
+export function additionsIn(text) {
+  let data;
+  try { data = JSON.parse(text); } catch { return null; }
+  if (data?.app !== "doctor-visits" || !data.additions) return null;
+  const { doctors = [], fixes = [], visits = [] } = data.additions;
+  return { doctors, fixes, visits };
+}
+/** The corrections that still apply. One is left alone when someone has changed that detail since. */
+export const fixesFor = (fixes, doctors) => fixes.flatMap((fix) => {
+  const doctor = doctors.find((d) => sameDoctor(d, { name: fix.doctor }));
+  return doctor && doctor[fix.field] === fix.from ? [{ ...fix, doctor }] : [];
+});
+/** The visits that are not there yet. Two visits to one doctor on one day are taken to be the same visit. */
+export const newVisits = (wanted, visits) => wanted.filter((w) => !visits.some((v) => v.id === w.id || (v.date === w.date && sameDoctor({ name: v.doctorName }, { name: w.doctor }))));
