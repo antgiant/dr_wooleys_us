@@ -835,6 +835,7 @@ function importPage() {
   const fixRows = [];
   const picked = (rows) => rows.filter((r) => r.box.checked);
   const count = () => {
+    for (const [who, field] of names) field.required = !!who && picked(visitRows).some((r) => r.v.who === who);
     const words = [[doctorRows, "Doctor"], [visitRows, "Visit"], [fixRows, "Correction"]].map(([rows, one]) => [picked(rows).length, one]).filter(([n]) => n).map(([n, one]) => `${n} ${one}${n === 1 ? "" : "s"}`);
     for (const b of buttons) { b.textContent = words.length ? `Add ${and(words)}` : "Nothing to Add"; b.disabled = !words.length; }
   };
@@ -857,15 +858,17 @@ function importPage() {
   const past = fresh.filter((d) => !d.current);
   const known = incoming.doctors.length - fresh.length;
   const visits = newVisits(incoming.visits, store.visits()).filter((v) => !isPast(v));
-  const patient = h("input", { autocomplete: "off", autocapitalize: "words", value: usualPatient() });
+  // A visit in the file may say who it is for, as "Dad". Each of them gets a field for the name.
+  const names = new Map(visits.map((v) => [v.who || "", null]));
+  for (const who of names.keys()) names.set(who, h("input", { autocomplete: "off", autocapitalize: "words", required: !!who, value: who ? "" : usualPatient() }));
   const addDoctor = (d, specialty = d.specialty) => store.put({
     id: d.id || newId(), kind: "doctor", name: d.name, practice: d.practice, specialty: specialty.trim(), offices: d.offices.map((o) => ({ id: newId(), ...o })),
   });
-  const addVisit = ({ id, doctor, area, date, time }) => {
+  const addVisit = ({ id, doctor, area, date, time, who = "" }) => {
     const named = (x) => sameDoctor(x, { name: doctor });
     const d = store.doctors().find(named) || addDoctor(incoming.doctors.find(named));
     const o = d.offices.find((x) => x.area === area) || d.offices[0];
-    store.put({ id, kind: "visit", doctorId: d.id, doctorName: titleOf(d), practice: practiceOf(d), specialty: d.specialty, address: o.address, phone: o.phone, date, time, patient: patient.value.trim() });
+    store.put({ id, kind: "visit", doctorId: d.id, doctorName: titleOf(d), practice: practiceOf(d), specialty: d.specialty, address: o.address, phone: o.phone, date, time, patient: names.get(who).value.trim(), ...(!atHome(o) && !busCanMake(o.area, { date, time }) && { special: true }) });
   };
   const form = h("form", {
     class: "unsaved",
@@ -882,8 +885,8 @@ function importPage() {
     },
   },
     buttons[0],
-    group("Visits", visits.map((v) => row(visitRows, { v }, `${longDate(v.date)}, ${niceTime(v.time)}`, [v.doctor, v.area]))),
-    visits.length > 0 && h("label", {}, "Who are these visits for?", patient),
+    group("Visits", visits.map((v) => row(visitRows, { v }, `${longDate(v.date)}, ${niceTime(v.time)}`, [v.who && `For ${v.who}`, v.doctor, v.area]))),
+    [...names].map(([who, field]) => h("label", {}, who ? `${who}'s name` : "Who are these visits for?", field)),
     group("Corrections", fixesFor(incoming.fixes, store.doctors()).map((fix) => row(fixRows, { fix }, titleOf(fix.doctor), [`${fix.from}`, "changes to", fix.to]))),
     group("On the bus schedule", fresh.filter((d) => d.current && near(d)).map(doctorRow)),
     group("Where the bus doesn't go", fresh.filter((d) => d.current && !near(d)).map(doctorRow)),
