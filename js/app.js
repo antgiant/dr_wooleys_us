@@ -1531,6 +1531,5 @@ if ("serviceWorker" in navigator) {
     document.addEventListener("visibilitychange", look); // an iPhone keeps the old page when the app is reopened
     setInterval(look, 10 * 60e3);
   }).catch(() => { /* the app works without it */ });
-  addEventListener("hashchange", updateIfIdle);
   setInterval(updateIfIdle, 20e3);
 }

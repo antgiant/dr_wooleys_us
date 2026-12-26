@@ -152,6 +152,33 @@ test("two people changing different things at once both keep their change", asyn
   assert.equal(first.get("d").name, "A. New");
   assert.equal(second.visits().length, 1);
 });
+test("a shared file is only fetched again once it has changed", async () => {
+  const kept = {};
+  let tag = 0, reads = 0;
+  const files = {
+    list: async () => Object.entries(kept).map(([name, f]) => ({ name, tag: f.tag })),
+    read: async (f) => { reads++; return kept[f.name].text; },
+    write: async (name, text) => (kept[name] = { text, tag: `t${++tag}` }),
+  };
+  const first = createStore(memory()), second = createStore(memory());
+  const seen = new Map();
+  first.put({ id: "a", kind: "doctor", specialty: "Eyes", name: "A", offices: [] });
+  second.put({ id: "b", kind: "doctor", specialty: "Skin", name: "B", offices: [] });
+  await syncOnce(second, files);
+  await syncOnce(first, files, seen);
+  assert.equal(reads, 1);
+  await syncOnce(first, files, seen);
+  assert.deepEqual([reads, tag], [1, 2]);
+  second.put({ ...second.get("b"), name: "B. New" });
+  await syncOnce(second, files);
+  reads = 0;
+  await syncOnce(first, files, seen);
+  assert.deepEqual([reads, first.get("b").name], [1, "B. New"]);
+  first.put({ ...first.get("a"), name: "A. New" });
+  await syncOnce(first, files, seen);
+  await syncOnce(second, files);
+  assert.equal(second.get("a").name, "A. New");
+});
 test("starting a list reuses the folder, or makes it once", async () => {
   const item = { id: "F", parentReference: { driveId: "D" }, webUrl: "https://onedrive.live.com/x", folder: {} };
   let made = 0;
@@ -317,7 +344,7 @@ test("the version number is the same everywhere", async () => {
   const { readFile } = await import("node:fs/promises");
   const { CONFIG } = await import("../js/config.js");
   assert.ok((await readFile(new URL("../get.html", import.meta.url), "utf8")).includes(`${encodeURIComponent(CONFIG.shortcutName)}.shortcut`));
-  assert.match(await readFile(new URL("../sw.js", import.meta.url), "utf8"), new RegExp(`"doctor-visits-${CONFIG.version}"`));
+  assert.match(await readFile(new URL("../sw.js", import.meta.url), "utf8"), new RegExp(`VERSION = ${CONFIG.version};`));
 });
 
 const { hasRide, rideEmail, rideKey } = await import("../js/calendar.js");

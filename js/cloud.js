@@ -39,10 +39,10 @@ export function oneDriveFiles(fetchFn, getToken, folder) {
   return {
     async list() {
       const out = [];
-      let url = `${base}/children?$select=id,name,lastModifiedDateTime&$top=200`;
+      let url = `${base}/children?$select=id,name,lastModifiedDateTime,cTag&$top=200`;
       while (url) {
         const page = await (await call(fetchFn, await getToken(), url)).json();
-        out.push(...page.value.map((f) => ({ name: f.name, modified: Date.parse(f.lastModifiedDateTime) })));
+        out.push(...page.value.map((f) => ({ name: f.name, modified: Date.parse(f.lastModifiedDateTime), tag: f.cTag })));
         url = page["@odata.nextLink"];
       }
       return out;
@@ -50,7 +50,7 @@ export function oneDriveFiles(fetchFn, getToken, folder) {
     read: async (f) => (await call(fetchFn, await getToken(), content(f.name))).text(),
     async write(name, text) {
       const item = await (await call(fetchFn, await getToken(), content(name), { method: "PUT", headers: JSON_TYPE, body: text })).json();
-      return { modified: Date.parse(item.lastModifiedDateTime) };
+      return { modified: Date.parse(item.lastModifiedDateTime), tag: item.cTag };
     },
   };
 }
@@ -128,17 +128,23 @@ export async function joinFolder(fetchFn, token, link) {
 }
 
 /** One round: read every device's copy, merge, then write ours if it is out of date. */
-export async function syncOnce(store, files) {
+export async function syncOnce(store, files, seen = new Map()) {
   const mine = `visits-${store.deviceId()}.json`;
   const listed = (await files.list()).filter((f) => isOurs(f.name));
   let saved = null;
-  for (const f of listed) {
-    const text = await files.read(f);
+  const texts = await Promise.all(listed.map((f) => {
+    const last = seen.get(f.name);
+    return f.tag && last?.tag === f.tag ? last.text : files.read(f);
+  }));
+  for (const [i, f] of listed.entries()) {
+    const text = texts[i];
+    if (f.tag && seen.get(f.name)?.tag === f.tag && f.name !== mine) continue; // already taken in
     if (f.name === mine) saved = text;
     try { store.merge(parseExport(text)); } catch (e) { if (f.name !== mine && !/not a Doctor/.test(e.message)) throw e; }
+    seen.set(f.name, { tag: f.tag, text });
   }
   const now = exportText(store);
-  if (now !== saved) await files.write(mine, now, listed);
+  if (now !== saved) seen.set(mine, { tag: (await files.write(mine, now))?.tag, text: now });
 }
 
 // ---- sign-in (browser only) ----
@@ -206,6 +212,7 @@ async function msToken(mine) {
 
 export function createCloud(store, onStatus) {
   let status = "", busy = null, again = false, timer;
+  const seen = new Map(); // what each shared file held last time, so that only changed ones are fetched
   const set = (s) => { status = s; onStatus(); };
   const folder = () => saved(FOLDER_KEY);
   const net = (...a) => fetch(...a);
@@ -215,7 +222,7 @@ export function createCloud(store, onStatus) {
   async function run() {
     set("saving");
     try {
-      do { again = false; await syncOnce(store, files()); } while (again);
+      do { again = false; await syncOnce(store, files(), seen); } while (again);
       set("saved");
     } catch (e) {
       set(e.auth ? "signin" : !navigator.onLine ? "offline" : [403, 404].includes(e.status) ? "noaccess" : "error");
@@ -287,6 +294,7 @@ export function createCloud(store, onStatus) {
     /** Stops sharing on this device. The folder and everything on this device stay. */
     async disconnect() {
       localStorage.removeItem(FOLDER_KEY);
+      seen.clear();
       clearTimeout(timer);
       try { await (await msApp()).clearCache(); } catch { /* already gone */ }
       set("");
