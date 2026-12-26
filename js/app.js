@@ -957,8 +957,8 @@ function doctorDetails(id) {
         h("p", { class: "address" }, [o.address, o.phone].filter(Boolean).join("\n")),
         d.offices.length > 1 && checkRow(`usual-${d.id}`, !i, i ? "Make usual office" : "Usual office", () => makeUsual(d.id, o.id)))),
       h("a", { class: "btn", href: `#/doctor/${d.id}` }, "Edit")),
-    h("a", { class: "btn main", href: officeHref(d, d.offices[0]) }, "New Visit"),
     visits.length > past.length && [h("h2", { class: "group" }, "Coming up"), visitList(visits.filter((v) => !isPast(v)))],
+    h("a", { class: "btn main", href: officeHref(d, d.offices[0]) }, "New Visit"),
     pastVisits(past),
   ];
 }
