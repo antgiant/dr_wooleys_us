@@ -1,8 +1,10 @@
 /**
  * Optional sharing through a OneDrive folder. Nothing goes to any other server.
  *
- * One person starts the list, which makes a "Doctor Visits" folder in their OneDrive, and shares that folder.
- * The other person signs in to their own OneDrive and pastes the folder's sharing link.
+ * One person starts the list, which makes a "Doctor Visits" folder in their OneDrive, and invites the other by the email of
+ * their Microsoft account. The invitation says where the folder is and is of no use to anyone else. The other person signs in
+ * to their own OneDrive with it, or with a sharing link copied from OneDrive. Microsoft no longer lets an app list the
+ * folders shared with a personal account, so there is nothing to pick from.
  *
  * Every device writes one file of its own (visits-<device>.json) and reads everyone else's, then merges them
  * record by record. Two devices can never overwrite each other's file.
@@ -11,7 +13,7 @@ import { CONFIG } from "./config.js";
 import { exportText, parseExport } from "./store.js";
 
 const FOLDER_KEY = "dr.folder"; // { driveId, itemId, url, mine }: the folder this device shares through
-const PENDING = "dr.pending"; // what to do once a sign-in finishes: { link } to join a folder, {} to start one
+const PENDING = "dr.pending"; // what to do once a sign-in finishes: { link } or { invite } to join a folder, {} to start one
 const AUTO = "dr.autoSignIn"; // set for this launch once an automatic sign-in was tried, so a failure cannot loop
 const RETURN = "dr.returnTo";
 const HANDOFF = "dr.signIn"; // the sign-in's own notes, kept while Microsoft's page is open
@@ -72,6 +74,45 @@ export const shareId = (link) =>
   `u!${btoa(String.fromCharCode(...new TextEncoder().encode(link))).replace(/=+$/, "").replace(/\//g, "_").replace(/\+/g, "-")}`;
 /** The OneDrive link in a pasted message, or "". */
 export const findLink = (text) => text.match(/https:\/\/(?:1drv\.ms|onedrive\.live\.com|[\w-]+\.sharepoint\.com)\/\S+/i)?.[0] || "";
+
+const toCode = (o) => btoa(JSON.stringify(o)).replace(/=+$/, "").replace(/\//g, "_").replace(/\+/g, "-");
+/** The invitation in a pasted message or an address of this app: { d: driveId, i: itemId, u: [links] }, or null. */
+export function findInvite(text) {
+  try {
+    const o = JSON.parse(atob(text.match(/#\/join\/([\w-]+)/)[1].replace(/_/g, "/").replace(/-/g, "+")));
+    return typeof o.d === "string" && typeof o.i === "string" && Array.isArray(o.u) ? o : null;
+  } catch { return null; }
+}
+
+/** Lets one person, by the email of their Microsoft account, edit the folder. Returns the end of the address for them to open. */
+export async function inviteTo(fetchFn, token, folder, email) {
+  const url = `${GRAPH}/drives/${encodeURIComponent(folder.driveId)}/items/${encodeURIComponent(folder.itemId)}/invite`;
+  const body = {
+    recipients: [{ email }], roles: ["write"], requireSignIn: true, sendInvitation: true,
+    message: "This lets the Doctor Visits app on your phone share one list. To join, use the invitation in the text message.",
+  };
+  let made;
+  try {
+    made = await (await call(fetchFn, token, url, { method: "POST", headers: JSON_TYPE, body: JSON.stringify(body) })).json();
+  } catch (e) {
+    if (e.status >= 400 && e.status < 500) throw new Error("OneDrive could not invite that email. Check that it is the one for their Microsoft account.");
+    throw e;
+  }
+  const links = (made.value || []).map((p) => p.link?.webUrl);
+  return `#/join/${toCode({ d: folder.driveId, i: folder.itemId, u: [...links, folder.url].filter((x) => findLink(x || "")) })}`;
+}
+
+/** Opens the folder of an invitation. The permission usually works at once; if not, opening its link accepts it. */
+export async function joinInvited(fetchFn, token, { d, i, u }) {
+  try {
+    const item = await (await call(fetchFn, token, `${GRAPH}/drives/${encodeURIComponent(d)}/items/${encodeURIComponent(i)}`)).json();
+    if (item.folder) return asFolder({ ...item, parentReference: { driveId: d } }, false);
+  } catch (e) { if (![400, 403, 404].includes(e.status)) throw e; }
+  for (const link of u) {
+    try { return await joinFolder(fetchFn, token, link); } catch { /* try the next one */ }
+  }
+  throw new Error("The list could not be opened. Check that you signed in with the email that was invited. If so, open the email from OneDrive once, then try again.");
+}
 
 /** Opens a folder someone else shared. */
 export async function joinFolder(fetchFn, token, link) {
@@ -207,8 +248,9 @@ export function createCloud(store, onStatus) {
         if (!r?.account) throw new Error(`Sign-in did not finish. Please try again. (${kept ? "no answer" : "not started here"})`);
         sessionStorage.removeItem(AUTO);
         if (pending) {
-          const f = pending.link ? await joinFolder(net, r.accessToken, pending.link) : await startFolder(net, r.accessToken);
+          const f = pending.invite ? await joinInvited(net, r.accessToken, pending.invite) : pending.link ? await joinFolder(net, r.accessToken, pending.link) : await startFolder(net, r.accessToken);
           localStorage.setItem(FOLDER_KEY, JSON.stringify(f));
+          if (!f.mine) sessionStorage.setItem(RETURN, "#/");
         }
       } catch (e) {
         if (!pending) status = "signin";
@@ -229,10 +271,17 @@ export function createCloud(store, onStatus) {
     },
     /** Leaves for the sign-in page. With text, joins the folder whose link is in it; without, starts a new list. */
     async connect(text) {
-      const link = text === undefined ? "" : findLink(text);
-      if (text !== undefined && !link) throw new Error("Paste the link from OneDrive. It starts with https://1drv.ms or https://onedrive.live.com.");
-      localStorage.setItem(PENDING, JSON.stringify(link ? { link } : {}));
-      await signInRedirect(!link, { prompt: "select_account" }, "#/settings");
+      const invite = text === undefined ? null : findInvite(text);
+      const link = text === undefined || invite ? "" : findLink(text);
+      if (text !== undefined && !link && !invite) throw new Error("There is no invitation in that. Copy the whole text message you were sent.");
+      localStorage.setItem(PENDING, JSON.stringify(invite ? { invite } : link ? { link } : {}));
+      const joining = !!(invite || link);
+      await signInRedirect(!joining, { prompt: "select_account" }, joining ? (invite ? text.match(/#\/join\/[\w-]+/)[0] : "#/join") : "#/settings");
+    },
+    /** Gives someone access to this person's folder. Resolves to the address that opens the invitation. */
+    async invite(email) {
+      const f = folder();
+      return `${location.origin}/${await inviteTo(net, await msToken(f.mine), f, email)}`;
     },
     signInAgain: () => signInRedirect(folder().mine, { prompt: "select_account" }, "#/settings"),
     /** Stops sharing on this device. The folder and everything on this device stay. */

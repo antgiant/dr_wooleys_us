@@ -4,7 +4,7 @@ import {
 } from "./schedule.js";
 import { createStore, exportText, inOrder, newId, parseExport } from "./store.js";
 import { AT_HOME, atHome, noBus, createCalendarLog, eventFor, icsFor, niceTime, outFront, removeLink, setLink, streetOf, rideEmail } from "./calendar.js";
-import { createCloud } from "./cloud.js";
+import { createCloud, findInvite } from "./cloud.js";
 import { TOUCH_MS, createEdits } from "./edits.js";
 import { labsToAdd } from "./labs.js";
 import { additionsIn, doctorsIn, fixesFor, newVisits, sameDoctor } from "./contacts.js";
@@ -465,6 +465,7 @@ function home() {
     hasDoctors
       ? h("a", { class: "btn main", href: "#/schedule" }, "New Visit")
       : h("a", { class: "btn main", href: "#/doctor/new" }, "Add Doctor"),
+    !hasDoctors && !cloud.folder() && cloud.available() && h("a", { class: "btn", href: "#/join" }, "Join a Shared List"),
     cancelledCards(),
     hasDoctors && !next.length && h("h2", {}, "Coming up"),
     hasDoctors && (next.length ? [...new Set(next.map((v) => v.date))].map((day) => [h("h2", { class: "group" }, longDate(day)), next.filter((v) => v.date === day).map((v) => visitCard(v, true))]) : h("p", { class: "kind" }, "No visits scheduled.")),
@@ -1082,6 +1083,67 @@ const CLOUD_STATUS = {
   noaccess: "The shared folder could not be opened. Ask whoever started the list to check that it is still shared with you.",
   signin: "Please sign in again to keep sharing.", error: "The last update did not go through. It will try again.",
 };
+let invited = null; // { email, address } once someone was invited, to send them the text
+/** For the person who started the list. Only the invited Microsoft account can use the invitation. */
+function inviteForm() {
+  if (invited) {
+    const text = `Join our Doctor Visits list. Sign in with ${invited.email}: ${invited.address}`;
+    return [h("p", {}, h("b", {}, `${invited.email} can now join.`), " Send them the invitation."),
+      h("a", { class: "btn main", href: `sms:?&body=${encodeURIComponent(text)}` }, "Text the Invitation"),
+      h("button", { type: "button", onclick: () => { invited = null; render(true); } }, "Invite Someone Else")];
+  }
+  const problem = h("p", { class: "error", role: "alert" });
+  const button = h("button", { class: "main" }, "Invite Someone");
+  const form = h("form", {
+    onsubmit: async (e) => {
+      e.preventDefault();
+      const email = form.email.value.trim();
+      problem.textContent = "";
+      button.disabled = true;
+      button.textContent = "Inviting…";
+      try { invited = { email, address: await cloud.invite(email) }; render(true); } catch (err) {
+        problem.textContent = err.message;
+        button.disabled = false;
+        button.textContent = "Invite Someone";
+      }
+    },
+  }, h("label", {}, "Email of their Microsoft account", h("input", { name: "email", type: "email", required: true, autocomplete: "off" })), problem, button);
+  return form;
+}
+
+/**
+ * Where an invitation leads. An iPhone opens it in Safari, which keeps its own list apart from the app on the Home Screen,
+ * so there it says how to get to the app. Without a manifest, an iPhone puts the page that is open on the Home Screen, so
+ * the app then opens right here with the invitation.
+ */
+function joinPage(code) {
+  const mine = location.hash;
+  const has = !!code && !!findInvite(mine);
+  const top = [back("#/", "Visits"), h("h1", {}, "Join a shared list"), message && h("p", { class: "note", role: "status" }, message)];
+  if (has && navigator.standalone === false) {
+    document.querySelector("link[rel=manifest]")?.remove();
+    if (!document.querySelector("meta[name=apple-mobile-web-app-capable]")) document.head.append(h("meta", { name: "apple-mobile-web-app-capable", content: "yes" }));
+    const copy = h("button", { type: "button", onclick: async () => { await navigator.clipboard.writeText(location.href); copy.textContent = "Copied"; } }, "Copy Invitation");
+    return [...top, h("ol", {},
+      h("li", {}, "Copy the invitation.", copy),
+      h("li", {}, "If Doctor Visits isn't on this iPhone yet, tap Share, then Add to Home Screen, then Add."),
+      h("li", {}, "Open Doctor Visits from the Home Screen and tap Join a Shared List."))];
+  }
+  const problem = h("p", { class: "error", role: "alert" });
+  const join = async (text) => { problem.textContent = ""; try { await cloud.connect(text); } catch (e) { problem.textContent = e.message; } };
+  if (has) return [...top, h("p", {}, "Sign in with the Microsoft account that was invited."), problem, h("button", { class: "main", type: "button", onclick: () => join(mine) }, "Join a Shared List")];
+  const text = h("textarea", { rows: 3, autocomplete: "off", autocapitalize: "off", spellcheck: "false" });
+  return [...top,
+    h("p", {}, "Copy the invitation you were sent. Then paste it here and sign in."),
+    problem,
+    navigator.clipboard?.readText && h("button", { class: "main", type: "button", onclick: async () => {
+      try { text.value = await navigator.clipboard.readText(); } catch { problem.textContent = "Touch and hold the box below, then tap Paste."; return; }
+      join(text.value);
+    } }, "Paste Invitation"),
+    h("label", {}, "Or paste it in this box", text),
+    h("button", { type: "button", onclick: () => join(text.value) }, "Join")];
+}
+
 let message = "";
 
 function settings() {
@@ -1091,7 +1153,6 @@ function settings() {
     try { await start(); } catch (e) { message = e.message; render(true); scrollTo(0, 0); }
   };
   const folder = cloud.folder();
-  const link = h("textarea", { rows: 2, autocomplete: "off", autocapitalize: "off", spellcheck: "false" });
   const file = h("input", {
     type: "file", accept: ".json,application/json", hidden: true, onchange: async () => {
       try {
@@ -1131,16 +1192,14 @@ function settings() {
             phoneField(),
           ], (f) => { localStorage.setItem(NAME, f.me.value.trim()); savePhone(f); }),
           cloud.status() === "signin" && h("button", { class: "main", type: "button", onclick: leave(cloud.signInAgain) }, "Sign In Again"),
-          folder.mine && h("p", {}, "To invite someone: open the folder, tap Share, enter the email of their OneDrive account and allow editing. Copy the link and send it to them. They paste it here in their own app."),
-          folder.mine && h("a", { class: "btn", href: folder.url, target: "_blank", rel: "noopener" }, "Open the Folder in OneDrive"),
+          folder.mine && inviteForm(),
+          folder.mine && h("a", { class: "btn", href: folder.url, target: "_blank", rel: "noopener" }, "See Who Has Access"),
           h("button", { type: "button", onclick: async () => { await cloud.disconnect(); render(true); } }, "Stop Sharing on This Phone")]
         : [h("p", {}, "Everything is saved on this device only."),
           cloud.available() && [
-            h("p", {}, "To share one list, one person starts it and the other joins. Each uses their own OneDrive."),
+            h("p", {}, "To share one list, one person starts it and invites the other. Each uses their own Microsoft account."),
             h("button", { type: "button", onclick: leave(() => cloud.connect()) }, "Start a Shared List"),
-            h("details", {}, h("summary", { class: "back" }, "Join a List Someone Shared"),
-              h("label", {}, "Paste the link they sent", link),
-              h("button", { class: "main", type: "button", onclick: leave(() => cloud.connect(link.value)) }, "Join the List"))]],
+            h("a", { class: "btn", href: "#/join" }, "Join a Shared List")]],
       h("button", { type: "button", onclick: () => download(`doctor-visits-${toYmd(new Date())}.json`, "application/json", exportText(store)) }, "Save a Copy to a File"),
       h("button", { type: "button", onclick: () => file.click() }, "Load a Copy from a File"), file),
     h("p", { class: "soft" }, `Version ${CONFIG.version}`),
@@ -1365,19 +1424,21 @@ function askFirst(note, stay, leave, then) {
 const doneButton = () => h("button", { class: "done", type: "button", onclick: done }, "Done");
 
 function render(stay = false) {
+  if (route()[0] === "join" && cloud.folder()) history.replaceState(null, "", "#/"); // the Home Screen app may always open with its invitation
   const at = route();
   const [a = "", b = "", c = "", d = "", e = ""] = at;
   if (a !== "schedule") pick = {};
   if (a !== "import") incoming = null;
-  if (a !== "settings") message = "";
+  if (a !== "settings" && a !== "join") message = "";
+  if (a !== "settings") invited = null;
   if (a) confirmed = null;
   const target = cloud.folder() ? editing(at) : null;
   if (!target && gate) letGo();
   const page = (target && holdEditor(target)) || (a === "schedule" ? (b === "kind" ? chooseDoctor(c) : b === "doctor" ? chooseTime(c, d, e) : b === "offices" ? chooseOffice(c, d) : specialties())
-    : a === "visit" ? visitPage(b) : a === "doctors" ? (b ? doctorDetails(b) : doctors()) : a === "import" ? importPage() : a === "doctor" ? doctorPage(b) : a === "settings" ? settings()
+    : a === "visit" ? visitPage(b) : a === "doctors" ? (b ? doctorDetails(b) : doctors()) : a === "import" ? importPage() : a === "doctor" ? doctorPage(b) : a === "settings" ? settings() : a === "join" ? joinPage(b)
       : a === "schedules" ? (b ? schedulePage(b, c) : schedules()) : a === "finish" ? finishPage(b) : a === "desk" ? deskPage(b) : a === "cancel" ? cancelPage(b) : a === "name" ? namePage(b) : home());
   view.replaceChildren(...page.flat(Infinity).filter(Boolean), ...(a ? [doneButton()] : []));
-  const tab = ["doctors", "doctor", "import"].includes(a) ? "#/doctors" : a === "settings" || a === "schedules" ? "#/settings" : "#/";
+  const tab = ["doctors", "doctor", "import"].includes(a) ? "#/doctors" : a === "settings" || a === "join" || a === "schedules" ? "#/settings" : "#/";
   document.querySelectorAll("#tabs a").forEach((el) => (el.getAttribute("href") === tab ? el.setAttribute("aria-current", "page") : el.removeAttribute("aria-current")));
   if (!stay) { window.scrollTo(0, 0); view.focus({ preventScroll: true }); }
 }

@@ -38,8 +38,8 @@ Sharing stays hidden until `microsoftClientId` is set in `js/config.js`. The cli
 Then, in the app:
 
 1. The first person opens **Settings**, taps **Start a Shared List** and signs in to their OneDrive. The app makes a `Doctor Visits` folder there.
-2. They tap **Open the Folder in OneDrive**, share it with the other person's Microsoft account with editing allowed, and send the link.
-3. On the other phone, in **Settings > Join a List Someone Shared**, paste the link and sign in with that person's own account.
+2. They enter the email of the other person's Microsoft account, tap **Invite Someone**, and text the invitation. Only that account can use it.
+3. The other person taps the link in the text and follows the page: copy the invitation, add the app to the Home Screen if it isn't there, open it and tap **Join a Shared List**. If the app asks, tap **Paste Invitation**. Then they sign in.
 
 The person who starts the list grants access to their own files (`Files.ReadWrite`). The person who joins must grant `Files.ReadWrite.All`, because Microsoft has no narrower permission for a folder someone else shared. The app only ever opens the `Doctor Visits` folder.
 

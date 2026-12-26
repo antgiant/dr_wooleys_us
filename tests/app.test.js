@@ -4,7 +4,7 @@ process.env.TZ = "America/New_York";
 const { DEFAULT_SCHEDULE: BUS, areaFromAddress, areasOf, firstRideDay, fitsBus, holidayOn, readyBy, timesOn, toTime, withNewYear } = await import("../js/schedule.js");
 const { createStore, mergeRecords, exportText, parseExport } = await import("../js/store.js");
 const { createCalendarLog, eventFor, icsFor, removeLink, setLink } = await import("../js/calendar.js");
-const { findLink, joinFolder, needsSignIn, signInProblem, oneDriveFiles, shareId, startFolder, syncOnce } = await import("../js/cloud.js");
+const { findInvite, findLink, inviteTo, joinFolder, joinInvited, needsSignIn, signInProblem, oneDriveFiles, shareId, startFolder, syncOnce } = await import("../js/cloud.js");
 
 const NOW = new Date(2026, 11, 23, 16, 0); // Wednesday
 const ends = (ymd, area) => { const t = timesOn(BUS, ymd, area, new Date(2026, 10, 1)); return t.length ? [t[0], t.at(-1)] : null; };
@@ -471,4 +471,23 @@ test("a coming visit shows corrections to its doctor, and a past one stays as it
   assert.equal(upToDate(v, d, "2027-01-07"), v);
   assert.equal(upToDate(v, undefined, "2027-01-06"), v);
   assert.equal(upToDate({ ...v, address: "9 Old St" }, d, "2027-01-06").phone, "1");
+});
+
+test("an invitation reaches the shared folder, and is accepted through its link when it has to be", async () => {
+  const reply = (body, status = 200) => ({ ok: status < 300, status, json: async () => body });
+  const folder = { driveId: "D!1", itemId: "I!1", url: "https://onedrive.live.com/x" };
+  let sent;
+  const end = await inviteTo(async (url, init) => { sent = [url, JSON.parse(init.body)]; return reply({ value: [{ link: { webUrl: "https://1drv.ms/f/z" } }] }); }, "t", folder, "a@example.com");
+  assert.match(sent[0], /drives\/D!1\/items\/I!1\/invite$/);
+  assert.deepEqual([sent[1].recipients, sent[1].roles, sent[1].requireSignIn], [[{ email: "a@example.com" }], ["write"], true]);
+  const invite = findInvite(`Join our list. Sign in with a@example.com: https://site.example/${end}`);
+  assert.deepEqual(invite, { d: "D!1", i: "I!1", u: ["https://1drv.ms/f/z", "https://onedrive.live.com/x"] });
+  assert.equal(findInvite("#/join/nonsense"), null);
+  const item = { id: "I!1", folder: {}, webUrl: "w", parentReference: { driveId: "D!1" } };
+  assert.deepEqual(await joinInvited(async () => reply(item), "t", invite), { driveId: "D!1", itemId: "I!1", url: "w", mine: false });
+  const asked = [];
+  await joinInvited(async (url) => { asked.push(url); return url.includes("/shares/") ? reply(item) : reply({}, 403); }, "t", invite);
+  assert.equal(asked.length, 2);
+  await assert.rejects(joinInvited(async () => reply({}, 404), "t", invite), /email that was invited/);
+  await assert.rejects(inviteTo(async () => reply({}, 400), "t", folder, "x"), /could not invite/);
 });
