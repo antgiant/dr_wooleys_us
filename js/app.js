@@ -395,10 +395,12 @@ const fitLine = (v) => {
   return h("p", { class: fits ? "kind" : "kind note" }, fits ? "(Fits the bus schedule)" : "Outside of bus schedule");
 };
 
-function visitCard(v) {
+/** Under a heading with its day, a card leaves the date out. */
+function visitCard(v, underDay = false) {
   return h("section", { class: "card" },
     h("a", { class: "open", href: `#/visit/${v.id}` },
-      h("p", { class: "when" }, longDate(v.date), h("br"), niceTime(v.time)),
+      underDay ? h("p", { class: "time" }, niceTime(v.time)) : h("p", { class: "when" }, longDate(v.date), h("br"), niceTime(v.time)),
+      v.patient && h("p", { class: "kind" }, `For ${v.patient}`),
       h("p", {}, h("strong", {}, v.doctorName), h("span", { class: "kind" }, v.specialty)),
       !isPast(v) && readyLine(v)),
     !isPast(v) && [calendarLine(v), deskLine(v), alternateLine(v)],
@@ -464,9 +466,9 @@ function home() {
       ? h("a", { class: "btn main", href: "#/schedule" }, "New Visit")
       : h("a", { class: "btn main", href: "#/doctor/new" }, "Add Doctor"),
     cancelledCards(),
-    hasDoctors && h("h2", {}, "Coming up"),
-    hasDoctors && (next.length ? next.map(visitCard) : h("p", { class: "kind" }, "No visits scheduled.")),
-    past.length > 0 && h("details", {}, h("summary", { class: "back" }, `Past Visits (${past.length})`), past.map(visitCard)),
+    hasDoctors && !next.length && h("h2", {}, "Coming up"),
+    hasDoctors && (next.length ? [...new Set(next.map((v) => v.date))].map((day) => [h("h2", { class: "group" }, longDate(day)), next.filter((v) => v.date === day).map((v) => visitCard(v, true))]) : h("p", { class: "kind" }, "No visits scheduled.")),
+    past.length > 0 && h("details", {}, h("summary", { class: "back" }, `Past Visits (${past.length})`), past.map((v) => visitCard(v))),
   ];
 }
 
