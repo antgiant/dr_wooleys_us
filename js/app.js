@@ -935,14 +935,14 @@ function doctorDetails(id) {
     back("#/doctors", "Doctors"),
     h("h1", {}, titleOf(d)),
     h("p", { class: "under" }, d.specialty),
-    h("a", { class: "btn main", href: officeHref(d, d.offices[0]) }, "New Visit"),
-    visits.length > past.length && [h("h2", { class: "group" }, "Coming up"), visitList(visits.filter((v) => !isPast(v)))],
-    past.length > 0 && h("details", {}, h("summary", { class: "back" }, `Past Visits (${past.length})`), visitList(past)),
     h("section", { class: "card" },
       practiceOf(d) && h("p", { class: "kind" }, practiceOf(d)),
       d.offices.map((o, i) => h("div", { class: "place" },
         h("p", { class: "address" }, [o.address, o.phone].filter(Boolean).join("\n")),
         d.offices.length > 1 && checkRow(`usual-${d.id}`, !i, i ? "Make usual office" : "Usual office", () => makeUsual(d.id, o.id))))),
+    h("a", { class: "btn main", href: officeHref(d, d.offices[0]) }, "New Visit"),
+    visits.length > past.length && [h("h2", { class: "group" }, "Coming up"), visitList(visits.filter((v) => !isPast(v)))],
+    past.length > 0 && h("details", {}, h("summary", { class: "back" }, `Past Visits (${past.length})`), visitList(past)),
     h("a", { class: "btn", href: `#/doctor/${d.id}` }, "Edit"),
   ];
 }
