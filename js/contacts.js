@@ -76,7 +76,8 @@ export const sameDoctor = (a, b) => nameKey(a) === nameKey(b);
  * A prepared list: doctors, corrections and visits in one file, to add to what is already in the app.
  * { app, additions: { doctors: [{ id, name, practice, specialty, offices, current }],
  *   fixes: [{ doctor, office, field, from, to, ask }], offices: [{ doctor, id, address, area, phone }],
- *   removals: [{ doctor, why, ask }], which are only offered for a doctor without a coming visit,
+ *   removals: [{ doctor, into, why, ask }]: with `into`, another doctor's name, the visits move there first. Without it, a
+ *   removal is only offered for a doctor without a coming visit,
  *   visits: [{ id, doctor, area, date, time, who, alternate }] } }, where `doctor` is a name.
  * A fix with `office`, an address, is for that office. One with `ask` differs from what someone typed, so it starts unchecked.
  * Returns null for any other file.

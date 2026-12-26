@@ -913,10 +913,17 @@ function importPage() {
   };
   // A coming visit goes by its office's address, so that address waits until the visit is over.
   const fixes = fixesFor(incoming.fixes, store.doctors()).filter((fix) => fix.field !== "address" || !store.visits().some((v) => v.doctorId === fix.doctor.id && v.address === fix.from && !isPast(v)));
-  const removals = incoming.removals.flatMap(({ doctor, ...r }) => {
-    const d = store.doctors().find((x) => sameDoctor(x, { name: doctor }));
-    return d && !store.visits().some((v) => v.doctorId === d.id && !isPast(v)) ? [{ d, ...r }] : [];
+  const removals = incoming.removals.flatMap(({ doctor, into, ...r }) => {
+    const [d, to] = [doctor, into].map((name) => name && store.doctors().find((x) => sameDoctor(x, { name })));
+    const busy = d && store.visits().some((v) => v.doctorId === d.id && !isPast(v));
+    return d && (into ? to : !busy) ? [{ d, to, ...r }] : [];
   });
+  /** Only the doctor changes: the day, time, address and code stay, so the calendar and the front desk have nothing new. */
+  const moveVisits = (from, to) => {
+    for (const v of store.visits().filter((x) => x.doctorId === from.id)) {
+      store.put({ ...v, doctorId: to.id, doctorName: titleOf(to), practice: practiceOf(to), specialty: to.specialty });
+    }
+  };
   const fixRow = (fix) => row(fixRows, { fix }, titleOf(fix.doctor), [{ phone2: "Second phone", others: "Other providers" }[fix.field], fix.from, fix.from && "changes to", fix.to], !fix.ask);
   const form = h("form", {
     class: "unsaved",
@@ -926,7 +933,10 @@ function importPage() {
       const saved = attempt(() => {
         for (const { fix } of picked(fixRows)) store.put(fixed(store.get(fix.doctor.id), fix));
         for (const { doctor, office } of picked(officeRows)) { const d = store.get(doctor.id); store.put({ ...d, offices: [...d.offices, office] }); }
-        for (const { d } of picked(removalRows)) store.remove(d.id);
+        for (const { d, to } of picked(removalRows)) {
+          if (to) moveVisits(d, store.get(to.id));
+          store.remove(d.id);
+        }
         for (const { d, specialty } of picked(doctorRows)) addDoctor(d, specialty.value);
         for (const { v } of picked(visitRows)) addVisit(v);
         return true;
@@ -939,7 +949,7 @@ function importPage() {
     [...names].map(([who, field]) => h("label", {}, who ? `${who}'s name` : "Who are these visits for?", field)),
     group("Missing details", fixes.filter((fix) => !fix.ask).map(fixRow)),
     group("More offices", newOffices(incoming.offices, store.doctors()).map((x) => row(officeRows, x, titleOf(x.doctor), [x.office.address, x.office.phone]))),
-    group("Take off the list", removals.map(({ d, ask, why }) => row(removalRows, { d }, titleOf(d), [practiceOf(d), why], !ask))),
+    group("Take off the list", removals.map(({ d, to, ask, why }) => row(removalRows, { d, to }, titleOf(d), [practiceOf(d), why], !ask))),
     group("Different from your list", fixes.filter((fix) => fix.ask).map(fixRow)),
     group("On the bus schedule", fresh.filter((d) => d.current && near(d)).map(doctorRow)),
     group("Where the bus doesn't go", fresh.filter((d) => d.current && !near(d)).map(doctorRow)),
