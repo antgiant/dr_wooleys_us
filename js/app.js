@@ -182,6 +182,7 @@ const askAboutEmail = (more) => ask({ kind: "email", told: coming().map(tellingO
 const askAboutCalendar = (v) => ask({ kind: "calendar", visit: v.id, added: stampOf(v) });
 /** The email opens only once the event is on the calendar, so a yes to the email answers for the calendar as well. */
 function saidYes({ kind, visit, added, removed, told = [], cancelled = [] }) {
+  const requested = told.some((t) => store.get(`steps-${t.id}`)?.told !== t.told);
   if (removed) attempt(() => calendar.forget(removed));
   if (added) {
     attempt(() => calendar.confirm(visit));
@@ -191,7 +192,7 @@ function saidYes({ kind, visit, added, removed, told = [], cancelled = [] }) {
   // A visit cancelled since then is one the front desk now expects, so its cancellation still has to be sent.
   for (const { id, name, ...t } of told) setStep({ id }, { ...t, ...(!store.get(id) && { cancelled: name }) });
   ask(null);
-  confirmed = { calendar: !!(added || removed), desk: kind !== "calendar", visit };
+  confirmed = { calendar: !!(added || removed), desk: kind !== "calendar", requested: requested || !cancelled.length, cancelled: cancelled.length > 0, visit };
 }
 const QUESTIONS = {
   email: ["Did you send the email to the front desk?", "Yes", "Not Yet"],
@@ -202,7 +203,7 @@ function askCard() {
   if (confirmed) {
     const v = store.get(confirmed.visit);
     return h("section", { class: "card current", role: "status" },
-      confirmed.calendar && jobLine(true, "Calendar updated"), confirmed.desk && jobLine(true, "Front desk notified"),
+      confirmed.calendar && jobLine(true, "Calendar updated"), confirmed.desk && confirmed.requested && jobLine(true, "Bus requested"), confirmed.desk && confirmed.cancelled && jobLine(true, "Bus cancelled"),
       !confirmed.desk && v && !deskDone(v) && [deskLine(v, true), visitDeskButton(v)]);
   }
   if (!question) return null;
@@ -330,18 +331,18 @@ const deskDone = (v) => (noBus(v) ? !rideToCancel(v) : stepsOf(v).told);
 /** A visit without the bus does not concern the front desk, unless they still have a ride planned for it. */
 function deskLine(v, still = false) {
   if (noBus(v) && !rideToCancel(v)) return null;
-  const line = jobLine(deskDone(v), "Front desk notified", "Front desk not notified");
+  const line = noBus(v) ? jobLine(false, "", "Bus not cancelled") : jobLine(deskDone(v), "Bus requested", "Bus not requested");
   return still || deskDone(v) ? line : visitDeskButton(v, false, line);
 }
 // On a visit's own page a status can be set by hand, for when someone did it another way or it did not work.
-const markButton = (done, word, onclick) => h("button", { type: "button", onclick }, `Mark as ${done ? "Not " : ""}${word}`);
-const markCalendar = (v) => markButton(calendarDone(v), "Updated", () => {
+const markButton = (done, word, onclick) => h("button", { type: "button", onclick }, `Mark ${word.replace(/(?=\S+$)/, done ? "as Not " : "as ")}`);
+const markCalendar = (v) => markButton(calendarDone(v), "Calendar Updated", () => {
   const done = !calendarDone(v);
   attempt(() => { calendar.sent(v); if (done) calendar.confirm(v.id); return true; });
   setStep(v, { added: done ? stampOf(v) : "" });
   switched(v);
 });
-const markDesk = (v) => markButton(deskDone(v), "Notified", () => {
+const markDesk = (v) => markButton(deskDone(v), noBus(v) ? "Bus Cancelled" : "Bus Requested", () => {
   setStep(v, noBus(v) || deskDone(v) ? { told: "", toldFor: "" } : { told: stampOf(v), toldFor: v.patient || "" });
   switched(v);
 });
@@ -432,7 +433,7 @@ function cancelledCard({ id, title, date, time, onCalendar, untold }) {
   return h("section", { class: "card" },
     h("p", { class: "when" }, "Cancelled visit"),
     h("p", {}, h("strong", {}, title), `${longDate(date)}, ${niceTime(time)}`),
-    untold && deskButton({ call: { cancelled: [id] }, line: jobLine(false, "", "Front desk not notified") }),
+    untold && deskButton({ call: { cancelled: [id] }, line: jobLine(false, "", "Bus not cancelled") }),
     onCalendar && !tapped && remover("do", jobLine(false, "", "Calendar not updated")),
     onCalendar && tapped && [h("p", { class: "job" }, "Is it off your calendar?"),
       h("button", { class: "main", type: "button", onclick: () => { attempt(() => calendar.forget(id)); removing = ""; render(true); } }, "Yes"),
