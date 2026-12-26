@@ -461,3 +461,14 @@ test("alternate transportation has no out front time, and the calendar notices o
   log.sent({ ...v, special: true }); log.confirm("o");
   assert.equal(log.state({ ...alternate, special: true }), "current");
 });
+
+test("a coming visit shows corrections to its doctor, and a past one stays as it was", async () => {
+  const { upToDate } = await import("../js/store.js");
+  const v = { id: "v", date: "2027-01-06", doctorName: "Dr. Smaple", practice: "", specialty: "Heart", address: "1 Test St", phone: "1" };
+  const d = { name: "Dr. Sample", practice: "Test Group", specialty: "Heart and Lungs", offices: [{ address: "1 Test St", phone: "2" }] };
+  const now = upToDate(v, d, "2027-01-06");
+  assert.deepEqual([now.doctorName, now.practice, now.specialty, now.phone, now.address], ["Dr. Sample", "Test Group", "Heart and Lungs", "2", "1 Test St"]);
+  assert.equal(upToDate(v, d, "2027-01-07"), v);
+  assert.equal(upToDate(v, undefined, "2027-01-06"), v);
+  assert.equal(upToDate({ ...v, address: "9 Old St" }, d, "2027-01-06").phone, "1");
+});

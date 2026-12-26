@@ -5,7 +5,7 @@
  * copies from two devices merge record by record and the newest change wins. A deleted record stays as an
  * empty marker so that an older copy cannot bring it back.
  */
-import { DEFAULT_SCHEDULE, withNewYear } from "./schedule.js";
+import { DEFAULT_SCHEDULE, toYmd, withNewYear } from "./schedule.js";
 
 const KEY = "dr.records";
 const DEVICE = "dr.device";
@@ -47,6 +47,18 @@ export const inOrder = (a, b) => {
   return !x - !y || x.localeCompare(y) || filedUnder(a).localeCompare(filedUnder(b));
 };
 
+/**
+ * A visit keeps a copy of its doctor's details, for when the doctor is removed and as a record once it is past. Until then
+ * it shows the doctor's present ones, so a correction appears everywhere. The address stays: it decides about the bus.
+ */
+export function upToDate(visit, doctor, today = toYmd(new Date())) {
+  if (!doctor || doctor.deleted || visit.date < today) return visit;
+  return {
+    ...visit, doctorName: doctor.name || doctor.practice || "", practice: (doctor.name && doctor.practice) || "", specialty: doctor.specialty,
+    phone: doctor.offices.find((o) => o.address === visit.address)?.phone ?? visit.phone,
+  };
+}
+
 export function createStore(storage) {
   let records = {};
   const listeners = new Set();
@@ -59,12 +71,13 @@ export function createStore(storage) {
     storage.setItem(KEY, JSON.stringify(records)); // throws when storage is blocked or full; callers show it
     listeners.forEach((fn) => fn(local));
   };
+  const shown = (r) => (r.kind === "visit" ? upToDate(r, records[r.doctorId]) : r);
   const list = (kind) => Object.values(records).filter((r) => r.kind === kind && !r.deleted);
 
   return {
     doctors: () => list("doctor").sort(inOrder),
-    visits: () => list("visit").sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)),
-    get: (id) => (records[id] && !records[id].deleted ? records[id] : undefined),
+    visits: () => list("visit").map(shown).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)),
+    get: (id) => (records[id] && !records[id].deleted ? shown(records[id]) : undefined),
     settings: () => ({ rider: "", visitMinutes: 60, ...records.settings }),
     /** Every schedule, the built-in one included until an edited copy replaces it. */
     schedules() {

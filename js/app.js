@@ -926,16 +926,23 @@ function importPage() {
 function doctorDetails(id) {
   const d = store.get(id);
   if (!d) return doctors();
+  const visits = store.visits().filter((v) => v.doctorId === id);
+  const past = visits.filter(isPast).reverse();
+  const visitList = (list) => h("nav", { class: "card list", "aria-label": `Visits with ${titleOf(d)}` }, list.map((v) => h("a", { href: `#/visit/${v.id}` },
+    h("strong", {}, longDate(v.date)), h("span", { class: "kind" }, niceTime(v.time)), v.patient && h("span", { class: "kind" }, `For ${v.patient}`))));
   return [
     back("#/doctors", "Doctors"),
     h("h1", {}, titleOf(d)),
+    h("p", { class: "under" }, d.specialty),
+    h("a", { class: "btn main", href: officeHref(d, d.offices[0]) }, "New Visit"),
+    visits.length > past.length && [h("h2", { class: "group" }, "Coming up"), visitList(visits.filter((v) => !isPast(v)))],
+    past.length > 0 && h("details", {}, h("summary", { class: "back" }, `Past Visits (${past.length})`), visitList(past)),
     h("section", { class: "card" },
-      h("strong", {}, d.specialty),
       practiceOf(d) && h("p", { class: "kind" }, practiceOf(d)),
       d.offices.map((o, i) => h("div", { class: "place" },
         h("p", { class: "address" }, [o.address, o.phone].filter(Boolean).join("\n")),
         d.offices.length > 1 && checkRow(`usual-${d.id}`, !i, i ? "Make usual office" : "Usual office", () => makeUsual(d.id, o.id))))),
-    h("a", { class: "btn main", href: `#/doctor/${d.id}` }, "Edit"),
+    h("a", { class: "btn", href: `#/doctor/${d.id}` }, "Edit"),
   ];
 }
 
@@ -1009,7 +1016,21 @@ function doctorPage(id) {
         id: d.id || newId(), kind: "doctor", ...(d.labs && { labs: d.labs }), specialty: form.specialty.value.trim(), name: form.doctor.value.trim(), practice: form.practice.value.trim(),
         offices: [...offices.children].map(readOffice),
       };
-      if (attempt(() => store.put(record))) go(d.id ? `#/doctors/${d.id}` : "#/doctors");
+      if (!attempt(() => store.put(record))) return;
+      const leave = () => go(d.id ? `#/doctors/${d.id}` : "#/doctors");
+      // An address decides about the bus, so visits only follow a new one if this person says so.
+      const moves = store.visits().filter((v) => v.doctorId === d.id && !isPast(v)).flatMap((v) => {
+        const o = record.offices.find((x) => x.id === d.offices.find((y) => y.address === v.address)?.id);
+        return o && o.address !== v.address ? [{ v, o }] : [];
+      });
+      if (!moves.length) return leave();
+      askYes(`Move ${moves.length === 1 ? "the coming visit" : `${moves.length} coming visits`} to the new address?`, () => {
+        attempt(() => {
+          for (const { v, o } of moves) store.put({ ...v, address: o.address, phone: o.phone, ...(atHome(o) ? { special: false, alternate: false } : { special: v.special || !busCanMake(o.area, v) }) });
+          return true;
+        });
+        leave();
+      }, "No", leave);
     },
   },
     h("label", {}, "Specialty", h("small", {}, "For example: Heart, Eyes, Skin"),
