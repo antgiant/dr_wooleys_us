@@ -151,9 +151,9 @@ function rideGroups(version, area) {
 // ---- Visits (home) ----
 
 /** Runs the calendar shortcut, then asks whether it worked. */
-function calendarButton(v, label, cls = "main") {
+function calendarButton(v, label, cls = "btn main") {
   return h("a", {
-    class: `btn ${cls}`, href: setLink(CONFIG.shortcutName, eventFor(v, bus(), store.settings().visitMinutes)),
+    class: cls, href: setLink(CONFIG.shortcutName, eventFor(v, bus(), store.settings().visitMinutes)),
     onclick: () => setTimeout(() => { calendar.sent(v); askAboutCalendar(v); if (route()[0]) location.replace("#/"); else render(); }, 800),
   }, label);
 }
@@ -203,7 +203,7 @@ function askCard() {
     const v = store.get(confirmed.visit);
     return h("section", { class: "card current", role: "status" },
       confirmed.calendar && jobLine(true, "Calendar updated"), confirmed.desk && jobLine(true, "Front desk notified"),
-      !confirmed.desk && v && !deskDone(v) && [deskLine(v), visitDeskButton(v)]);
+      !confirmed.desk && v && !deskDone(v) && [deskLine(v, true), visitDeskButton(v)]);
   }
   if (!question) return null;
   const [words, yes, no] = QUESTIONS[question.kind];
@@ -223,18 +223,19 @@ function askCard() {
 /**
  * Tells the front desk by email, or by phone when that is all this place has. With neither, it asks for one first.
  * `call` is what a call would tell them: { told, cancelled }. `again` is for something they have already been told.
+ * With `line`, it is that status line instead of a button.
  */
-function deskButton({ again = false, call, next = "" }) {
+function deskButton({ again = false, call, next = "", line }) {
   const { email, phone } = frontDesk();
   const button = (href, label, then) => h("a", {
-    class: `btn ${again ? "" : "main"}`, href,
+    class: line ? "do" : `btn ${again ? "" : "main"}`, href,
     onclick: then && (() => setTimeout(() => { then(); if (route()[0]) location.replace("#/"); else render(); }, 800)),
-  }, label);
+  }, line || label);
   if (email) return button(deskEmail(), again ? "Send to Front Desk Again" : "Email Front Desk", () => askAboutEmail({ visit: next }));
   if (phone) return button(telLink(phone), again ? "Call Front Desk Again" : "Call Front Desk", () => ask({ kind: "call", visit: next, told: [], cancelled: [], ...call }));
   return button(`#/desk/${next}`, "Contact Front Desk");
 }
-const visitDeskButton = (v, again) => deskButton({ again, next: v.id, call: atHome(v) ? { cancelled: [v.id] } : { told: [tellingOf(v)] } });
+const visitDeskButton = (v, again, line) => deskButton({ again, line, next: v.id, call: atHome(v) ? { cancelled: [v.id] } : { told: [tellingOf(v)] } });
 const phoneDeskField = () => h("label", {}, `${bus().name} front desk phone`, h("input", { name: "desk", type: "tel", autocomplete: "off", value: frontDesk().phone }));
 const emailField = () => h("label", {}, `${bus().name} front desk email`, h("input", { name: "email", type: "email", autocomplete: "off", value: frontDesk().email }));
 const riderField = () => h("label", {}, "Name and apartment for ride requests", h("input", { name: "rider", autocomplete: "off", autocapitalize: "words", value: store.settings().rider }));
@@ -266,7 +267,8 @@ function schedule(v, tellDesk = true) {
   attempt(() => calendar.sent(v));
   if (email) askAboutEmail({ visit: v.id, added: stampOf(v) });
   else askAboutCalendar(v);
-  location.replace("#/");
+  if (route()[0]) location.replace("#/");
+  else render();
   location.href = link;
 }
 const hasDesk = () => !!(frontDesk().email || frontDesk().phone);
@@ -283,7 +285,7 @@ function finishPage(id) {
       h("p", {}, `${oldShortcut() ? "The calendar shortcut has a fix. " : ""}Do this once on this iPhone, then come back here.`), shortcutButton()),
     askDesk && h("section", { class: "card" }, deskForm()),
     h("button", {
-      class: "main", type: "button", onclick: () => { attempt(() => { localStorage.setItem(SHORTCUT, SHORTCUT_ADDED); if (askDesk) localStorage.setItem(NO_DESK, bus().id); return true; }); schedule(v); },
+      class: "main", type: "button", onclick: () => { attempt(() => { localStorage.setItem(SHORTCUT, SHORTCUT_ADDED); if (askDesk) localStorage.setItem(NO_DESK, bus().id); return true; }); schedule(v, !deskDone(v)); },
     }, `${hasShortcut() ? "Finish" : "I Added It. Finish"} ${askDesk ? "Without the Front Desk" : "Scheduling"}`),
     h("a", { class: "btn", href: `#/visit/${id}` }, "Not Now"),
   ];
@@ -307,8 +309,6 @@ function deskPage(id) {
 
 /** Says whether a job is done in words as well as by color. */
 const jobLine = (done, yes, no) => h("p", { class: `job ${done ? "yes" : "no"}` }, h("span", { class: "mark", "aria-hidden": "true" }, done ? "✓" : "✗"), done ? yes : no);
-/** A status that a tap switches, for when someone did it another way or it did not work. */
-const toggleLine = (done, yes, no, toggle) => h("button", { class: "toggle", type: "button", "aria-pressed": String(!!done), onclick: toggle }, jobLine(done, yes, no));
 /** After a status was switched by hand, the main page does not go on asking about, or repeating, what it now says. */
 function switched(v) {
   confirmed = null;
@@ -317,31 +317,53 @@ function switched(v) {
 }
 /** The other phone may have added the visit, and then only a change makes this phone's calendar out of date. */
 const calendarDone = (v) => calendar.state(v) === "current" || (calendar.state(v) === "none" && !!stepsOf(v).added);
-const calendarLine = (v) => toggleLine(calendarDone(v), "Calendar updated", "Calendar not updated", () => {
+/** On the main page a line that is not done does the job when tapped. One that is done, or `still`, is only words. */
+function calendarLine(v, still = false) {
+  const line = jobLine(calendarDone(v), "Calendar updated", "Calendar not updated");
+  if (still || calendarDone(v)) return line;
+  return hasShortcut() ? calendarButton(v, line, "do") : h("a", { class: "do", href: `#/finish/${v.id}` }, line);
+}
+const deskDone = (v) => (atHome(v) ? !rideToCancel(v) : stepsOf(v).told);
+/** A visit at home does not concern the front desk, unless they still have a ride planned for it. */
+function deskLine(v, still = false) {
+  if (atHome(v) && !rideToCancel(v)) return null;
+  const line = jobLine(deskDone(v), "Front desk notified", "Front desk not notified");
+  return still || deskDone(v) ? line : visitDeskButton(v, false, line);
+}
+/** Whether the front desk agreed to take a visit outside the bus schedule. */
+function rideLine(v, still = false) {
+  if (!v.special || atHome(v)) return null;
+  const line = jobLine(hasRide(v), "Bus ride confirmed", "Bus ride not confirmed");
+  return still || hasRide(v) ? line : h("button", { class: "do", type: "button", onclick: () => askRide(v) }, line);
+}
+function askRide(v) {
+  const box = h("dialog", { onclose: () => box.remove() }, h("p", {}, "Did the front desk confirm the bus ride?"),
+    h("button", { class: "main", type: "button", onclick: () => { box.close(); switchRide(v); } }, "Yes"),
+    h("button", { type: "button", onclick: () => box.close() }, "Not Yet"));
+  view.append(box);
+  box.showModal();
+}
+
+// On a visit's own page a status can be set by hand, for when someone did it another way or it did not work.
+const markButton = (done, word, onclick) => h("button", { type: "button", onclick }, `Mark as ${done ? "Not " : ""}${word}`);
+const markCalendar = (v) => markButton(calendarDone(v), "Updated", () => {
   const done = !calendarDone(v);
   attempt(() => { calendar.sent(v); if (done) calendar.confirm(v.id); return true; });
   setStep(v, { added: done ? stampOf(v) : "" });
   switched(v);
 });
-const deskDone = (v) => (atHome(v) ? !rideToCancel(v) : stepsOf(v).told);
-/** A visit at home does not concern the front desk, unless they still have a ride planned for it. */
-const deskLine = (v) => (!atHome(v) || rideToCancel(v)) && toggleLine(deskDone(v), "Front desk notified", "Front desk not notified", () => {
+const markDesk = (v) => markButton(deskDone(v), "Notified", () => {
   setStep(v, atHome(v) || deskDone(v) ? { told: "", toldFor: "" } : { told: stampOf(v), toldFor: v.patient || "" });
   switched(v);
 });
-/**
- * Whether the front desk agreed to take a visit outside the bus schedule. A tap switches it, for when they say yes, and
- * the calendar then gets the out front time.
- */
-function rideLine(v) {
-  const toggle = () => {
-    if (changedSince(v)) return;
-    const saved = attempt(() => store.put({ ...v, ride: hasRide(v) ? "" : rideKey(v) }));
-    if (saved && hasRide(saved)) setStep(saved, { told: stampOf(saved), toldFor: saved.patient || "" }); // they agreed to it, so they know
-    if (saved && hasShortcut()) schedule(saved, false);
-    else render(true);
-  };
-  return v.special && !atHome(v) && toggleLine(hasRide(v), "Bus ride confirmed", "Bus ride not confirmed", toggle);
+const markRide = (v) => markButton(hasRide(v), "Confirmed", () => switchRide(v));
+/** Once a ride is confirmed, the calendar gets the out front time. */
+function switchRide(v) {
+  if (changedSince(v)) return;
+  const saved = attempt(() => store.put({ ...v, ride: hasRide(v) ? "" : rideKey(v) }));
+  if (saved && hasRide(saved)) setStep(saved, { told: stampOf(saved), toldFor: saved.patient || "" }); // they agreed to it, so they know
+  if (saved && hasShortcut()) schedule(saved, false);
+  else render(true);
 }
 const readyLine = (v) => {
   const front = outFront(v, bus());
@@ -368,7 +390,7 @@ function visitCard(v) {
 /** The other phone may have added it, and then this phone's own calendar has nothing to say. */
 function calendarLabel(v) {
   if (calendar.state(v) === "old") return ["Update Calendar"];
-  return calendar.state(v) !== "waiting" && stepsOf(v).added ? ["Add to Calendar Again", ""] : ["Add to Calendar"];
+  return calendar.state(v) !== "waiting" && stepsOf(v).added ? ["Add to Calendar Again", "btn"] : ["Add to Calendar"];
 }
 
 /** Cancels a visit, takes it off this phone's calendar, and opens the email if the front desk expects it. */
@@ -393,15 +415,17 @@ function cancelledCard({ id, title, date, time, onCalendar, untold }) {
     if (question?.removed === id || (question && !question.visit && question.cancelled?.includes(id))) ask(null);
     render(true);
   };
+  const remover = (cls, label) => h("a", {
+    class: cls, href: removeLink(CONFIG.shortcutName, id), onclick: () => setTimeout(() => { removing = id; render(true); }, 800),
+  }, label);
   return h("section", { class: "card" },
     h("p", { class: "when" }, "Cancelled visit"),
     h("p", {}, h("strong", {}, title), `${longDate(date)}, ${niceTime(time)}`),
-    untold && [toggleLine(false, "", "Front desk not notified", () => { attempt(() => { store.remove(`steps-${id}`); return true; }); render(true); }), deskButton({ call: { cancelled: [id] } })],
-    onCalendar && [tapped ? h("p", { class: "job" }, "Is it off your calendar?") : toggleLine(false, "", "Calendar not updated", () => { attempt(() => { calendar.forget(id); return true; }); render(true); }), h("a", {
-      class: `btn ${tapped ? "" : "main"}`, href: removeLink(CONFIG.shortcutName, id),
-      onclick: () => setTimeout(() => { removing = id; render(true); }, 800),
-    }, tapped ? "Try Again" : "Remove from Calendar"),
-    h("button", { class: tapped ? "main" : "", type: "button", onclick: () => { attempt(() => calendar.forget(id)); removing = ""; render(true); } }, "It's Off My Calendar")],
+    untold && deskButton({ call: { cancelled: [id] }, line: jobLine(false, "", "Front desk not notified") }),
+    onCalendar && !tapped && remover("do", jobLine(false, "", "Calendar not updated")),
+    onCalendar && tapped && [h("p", { class: "job" }, "Is it off your calendar?"),
+      h("button", { class: "main", type: "button", onclick: () => { attempt(() => calendar.forget(id)); removing = ""; render(true); } }, "Yes"),
+      remover("btn", "Try Again")],
     h("button", { class: "stop", type: "button", onclick: () => askFirst(leftToDo, "Keep It", "Delete", remove) }, "Delete"));
 }
 function cancelledCards() {
@@ -694,25 +718,28 @@ function visitPage(id) {
       !past && readyLine(v),
       callButton(v.phone, "Call the Doctor's Office")),
     !past && h("section", { class: "card" },
-      calendarLine(v),
+      calendarLine(v, true),
       inCalendar === "old" && h("p", {}, `The ${calendar.changed(v)} changed. Tap to fix your calendar.`),
       calendarButton(v, ...calendarLabel(v)),
+      markCalendar(v),
       h("details", {}, h("summary", { class: "back" }, "It Didn't Work"),
         h("p", {}, "The calendar button needs a shortcut that is added once on this phone. ", h("a", { href: "#/settings" }, "Set it up in Settings"), "."),
         h("p", {}, "Or add this visit from a calendar file:"),
         h("button", { type: "button", onclick: () => { download("doctor-visit.ics", "text/calendar", icsFor(v, eventFor(v, bus(), store.settings().visitMinutes))); calendar.sent(v); askAboutCalendar(v); go("#/"); } }, "Open a Calendar File"))),
     !past && rideToCancel(v) && h("section", { class: "card" },
-      deskLine(v),
+      deskLine(v, true),
       h("p", {}, h("b", {}, "Tell them to cancel the ride.")),
-      visitDeskButton(v)),
+      visitDeskButton(v),
+      markDesk(v)),
     !past && !atHome(v) && h("section", { class: "card" },
-      deskLine(v),
+      deskLine(v, true),
       steps.toldBefore && h("p", {}, h("b", {}, "Tell them this visit changed.")),
       !steps.told && v.special && h("p", {}, "Ask if they are able to take you."),
       !steps.told && h("p", {}, `They need at least ${bus().notice} hours' notice.`),
       visitDeskButton(v, steps.told),
-      frontDesk().email && callButton(frontDesk().phone, "Call Front Desk")),
-    !past && v.special && !atHome(v) && h("section", { class: "card" }, rideLine(v)),
+      frontDesk().email && callButton(frontDesk().phone, "Call Front Desk"),
+      markDesk(v)),
+    !past && v.special && !atHome(v) && h("section", { class: "card" }, rideLine(v, true), markRide(v)),
     !past && store.get(v.doctorId) && h("a", { class: "btn", href: officesHref(store.get(v.doctorId), v.id) }, "Change Office"),
     !past && changeTime && h("a", { class: "btn", href: officeHref(changeTime.d, changeTime.o, v.id) }, "Change Day or Time"),
     !past && h("a", { class: "btn", href: `#/name/${id}` }, v.patient ? "Change Name" : "Add Name"),

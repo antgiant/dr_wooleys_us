@@ -116,8 +116,10 @@ legend { float: left; width: 100%; font-size: 1.15rem; font-weight: 700; padding
 .job .mark { flex: none; width: 1.9rem; height: 1.9rem; display: grid; place-items: center; border-radius: 50%; color: var(--card); font-size: 1.25rem; font-weight: 800; line-height: 1; }
 .job.yes { color: var(--done); } .job.no { color: var(--stop); }
 .job.yes .mark { background: var(--done); } .job.no .mark { background: var(--stop); }
-.toggle { justify-content: flex-start; min-height: 3rem; margin: .7rem 0 0; padding: .3rem 0; border: 0; background: none; text-align: left; } .toggle .job { margin: 0; }
-.toggle + .toggle { margin-top: .2rem; } .toggle + .btn { margin-top: .7rem; }
+/* A status line that does its job when tapped */
+.do { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 3.1rem; margin: .5rem 0 0; padding: .3rem 0; border: 0; background: none; text-align: left; text-decoration: none; }
+.do .job { margin: 0; } .do::after { content: "›"; color: var(--go); font-size: 1.8rem; font-weight: 600; line-height: 1; } .do:active { opacity: .6; }
+.do + .do { margin-top: .2rem; } .do + .job { margin-top: .7rem; } .do + .btn, .do + button.stop { margin-top: .9rem; }
 
 #bar:not(:empty) {
   position: sticky; top: 0; z-index: 2; background: var(--bus); color: var(--bus-ink); text-align: center; font-size: 1.15rem; font-weight: 650;
