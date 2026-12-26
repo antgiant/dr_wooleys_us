@@ -108,7 +108,8 @@ export const needsSignIn = (e) => !/network|connect|request_failed|resolution|op
 /** What to show when a sign-in fails: Microsoft's own reason, so it can be acted on. */
 export function signInProblem(e) {
   if (!e.errorCode) return e.message;
-  if (/AADSTS9002326/.test(e.message)) return "Sign-in did not finish. In the Microsoft app registration, the address of this app must be listed under Single-page application, not Web.";
+  // A work account answers 9002326, a personal one 70002: Microsoft expects a secret from an address listed under Web.
+  if (/AADSTS9002326|\b70002\b/.test(e.message)) return "Sign-in did not finish. In the Microsoft app registration, the address of this app must be listed under Single-page application, not Web.";
   const reason = `${e.errorMessage || e.message}`.split(/ (?:Trace ID|Correlation ID|Timestamp):| - \[/)[0].trim().slice(0, 300);
   return `Sign-in did not finish. Reason: ${reason} (${e.errorCode})`;
 }

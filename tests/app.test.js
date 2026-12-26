@@ -422,5 +422,6 @@ test("a failed sign-in shows Microsoft's reason", () => {
   assert.equal(signInProblem(new Error("That link is for a file.")), "That link is for a file.");
   const e = (errorCode, errorMessage) => Object.assign(new Error(`${errorCode}: ${errorMessage}`), { errorCode, errorMessage });
   assert.equal(signInProblem(e("access_denied", "AADSTS65004: User declined. Trace ID: 1 Timestamp: 2")), "Sign-in did not finish. Reason: AADSTS65004: User declined. (access_denied)");
+  assert.match(signInProblem(e("invalid_client", "Error(s): 70002 - Timestamp: 2")), /Single-page application, not Web/);
   assert.match(signInProblem(e("invalid_request", "AADSTS9002326: Cross-origin")), /Single-page application, not Web/);
 });
