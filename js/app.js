@@ -2,7 +2,7 @@ import { CONFIG } from "./config.js";
 import {
   DAY_NAMES, DEFAULT_SCHEDULE, areaFromAddress, areasOf, firstRideDay, fitsBus, holidayOn, readyBy, ridesFor, timesOn, toDate, toTime, toYmd, versionOn,
 } from "./schedule.js";
-import { createStore, exportText, inOrder, newId, parseExport } from "./store.js";
+import { createStore, exportText, inOrder, newId, parseExport, providersInOrder } from "./store.js";
 import { AT_HOME, atHome, noBus, createCalendarLog, eventFor, icsFor, niceTime, outFront, removeLink, setLink, streetOf, rideEmail } from "./calendar.js";
 import { createCloud, findInvite } from "./cloud.js";
 import { TOUCH_MS, createEdits } from "./edits.js";
@@ -960,7 +960,7 @@ function doctorDetails(id) {
   return [
     back("#/doctors", "Doctors"),
     h("h1", {}, titleOf(d)),
-    d.others && h("p", { class: "others" }, d.others),
+    d.others && h("p", { class: "others" }, providersInOrder(d.others)),
     h("p", { class: "under" }, d.specialty),
     h("section", { class: "card" },
       practiceOf(d) && h("p", { class: "kind" }, practiceOf(d)),
@@ -1031,7 +1031,7 @@ function doctorPage(id) {
   if (!d) return doctors();
   const offices = h("div", {}, d.offices.map((o, i) => officeFields(o, i)));
   const others = h("textarea", { name: "others", rows: 2, autocomplete: "off", autocapitalize: "words" });
-  others.value = d.others || "";
+  others.value = providersInOrder(d.others);
   const known = [...new Set(store.doctors().map((x) => x.specialty))];
   const form = h("form", {
     oninput: () => form.doctor.setCustomValidity(""),
@@ -1046,7 +1046,7 @@ function doctorPage(id) {
       if (changedSince(d)) return;
       const record = {
         id: d.id || newId(), kind: "doctor", ...(d.labs && { labs: d.labs }), specialty: form.specialty.value.trim(), name: form.doctor.value.trim(), practice: form.practice.value.trim(),
-        others: form.others.value.split("\n").map((line) => line.trim()).filter(Boolean).join("\n"),
+        others: providersInOrder(form.others.value),
         offices: [...offices.children].map(readOffice),
       };
       if (!attempt(() => store.put(record))) return;

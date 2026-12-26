@@ -28,6 +28,9 @@ export function mergeRecords(a, b) {
 export const newId = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(9)), (b) => b.toString(36).padStart(2, "0")).join("");
 
+const NURSE = "DNP|A?NP|FNP|AGNP|ARNP|APRN|CRNP|PMHNP|CNM|CNS|CRNA|PA|MSN|RN";
+const DOCTOR = "MD|DO|DPM|DDS|DMD|OD|MBBS|DC|AuD|PhD|PsyD|PharmD";
+const DEGREE = new RegExp(`^(?:${NURSE}|${DOCTOR}|FACS|FACC|Jr|Sr|II|III|IV)(?:-?(?:BC|C))?$`, "i");
 const PARTICLES = /^(?:da|de|del|della|der|di|dos|du|la|le|st|van|von)$/i;
 /**
  * The name to file a doctor under, as "sample ann b": the last name, then the rest. It is the last word, or
@@ -36,11 +39,22 @@ const PARTICLES = /^(?:da|de|del|della|der|di|dos|du|la|le|st|van|von)$/i;
 export function filedUnder({ name, practice }) {
   if (!name) return (practice || "").replace(/^the /i, "").toLowerCase();
   const words = name.split(",")[0].replace(/\./g, "").trim().split(/\s+/).filter((w, i) => !(i === 0 && /^(?:dr|doctor)$/i.test(w)));
-  while (words.length > 1 && /^(?:MD|DO|DPM|DDS|DMD|OD|PhD|PA|PA-C|NP|ARNP|APRN|RN|FACS|FACC|Jr|Sr|II|III|IV)$/i.test(words.at(-1))) words.pop();
+  while (words.length > 1 && DEGREE.test(words.at(-1))) words.pop();
   let at = words.length - 1;
   if (words.slice(1).some((w) => PARTICLES.test(w))) at = words.findIndex((w, i) => i > 0 && w.length > 1);
   return [...words.slice(at), ...words.slice(0, at)].join(" ").toLowerCase();
 }
+/** 0 for a doctor, 1 for a nurse practitioner or physician assistant, 2 when the name doesn't say. A nurse's degree wins over "Dr." */
+function rankOf(line) {
+  const [name, ...rest] = line.replace(/\./g, "").split(",");
+  // Before a comma a degree counts only in capitals, as "Do" can also be a last name.
+  const has = (list) => new RegExp(`\\s(?:${list})(?:-?(?:BC|C))?(?=\\s|$)`).test(name) || new RegExp(`(?:^|\\s)(?:${list})(?:-?(?:BC|C))?(?=\\s|$)`, "i").test(rest.join(" "));
+  return has(NURSE) ? 1 : has(DOCTOR) || /^\s*(?:dr|doctor)\s/i.test(name) ? 0 : 2;
+}
+/** Other providers, one on each line: doctors, then nurse practitioners and assistants, then the rest, each by last name. */
+export const providersInOrder = (text) => (text || "").split("\n").map((line) => line.trim()).filter(Boolean)
+  .sort((a, b) => rankOf(a) - rankOf(b) || filedUnder({ name: a }).localeCompare(filedUnder({ name: b }))).join("\n");
+
 /** By specialty from A to Z, with those without one at the end, then by last name. */
 export const inOrder = (a, b) => {
   const [x, y] = [a, b].map((d) => d.specialty.trim().toLowerCase());

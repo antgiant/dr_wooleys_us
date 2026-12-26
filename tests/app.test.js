@@ -509,3 +509,11 @@ test("a second number is kept beside the main one, and faxes are left out", () =
   assert.deepEqual([two.phone, two.phone2], ["407-555-0101", "+1 (407) 555-0102"]);
   assert.equal("phone2" in card("TEL:407-555-0101", "TEL:(407) 555-0101"), false, "one number written twice");
 });
+
+test("other providers are listed by degree, then by last name", async () => {
+  const { filedUnder, providersInOrder } = await import("../js/store.js");
+  assert.deepEqual(providersInOrder(" Zoe Alpha\nCy Sample, FNP-C\n\nBo Example, APRN\nAnn Tester, M.D.\nDr. Lee Sample\nDr. Kim Early, DNP, APRN\nPat Do\nSam Baker PA-C\nAnn Do, md").split("\n"),
+    ["Ann Do, md", "Dr. Lee Sample", "Ann Tester, M.D.", "Sam Baker PA-C", "Dr. Kim Early, DNP, APRN", "Bo Example, APRN", "Cy Sample, FNP-C", "Zoe Alpha", "Pat Do"]);
+  assert.equal(providersInOrder(undefined), "");
+  assert.equal(filedUnder({ name: "Pat Sample FNP-BC" }), "sample pat");
+});
