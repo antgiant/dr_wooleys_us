@@ -73,7 +73,7 @@ export const sameDoctor = (a, b) => nameKey(a) === nameKey(b);
 /**
  * A prepared list: doctors, corrections and visits in one file, to add to what is already in the app.
  * { app, additions: { doctors: [{ id, name, practice, specialty, offices, current }],
- *   fixes: [{ doctor, field, from, to }], visits: [{ id, doctor, area, date, time, who }] } }, where `doctor` is a name.
+ *   fixes: [{ doctor, field, from, to }], visits: [{ id, doctor, area, date, time, who, alternate }] } }, where `doctor` is a name.
  * Returns null for any other file.
  */
 export function additionsIn(text) {

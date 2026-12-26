@@ -333,7 +333,7 @@ test("the front desk email lists every coming visit by date, with a heading on w
   assert.equal(m.subject, "Doctor rides for Pat Sample, Apt 1: NEW Jan 14 at 11:00 AM; CHANGED Jan 11 at 10:15 AM; TRANSPORTATION NEEDED Jan 12 at 4:30 PM; CANCELLED Jan 13 at 1:00 PM");
   assert.equal(m.body, `Hello,
 
-These are all of our coming doctor visits, in order of date. The ones with no heading have not changed.
+These are all of our coming doctor visits that need a ride, in order of date. The ones with no heading have not changed.
 
 Wednesday, January 6, 2027 at 9:00 AM
 Pat: Dr. A & B (Eyes)
@@ -444,4 +444,20 @@ test("doctors are in order of specialty, then last name", async () => {
   const d = (specialty, name, practice = "") => ({ specialty, name, practice });
   const list = [d("", "Dr. Aa"), d("Heart", "Dr. Ann Young"), d("heart", "Zed Adams, APRN"), d("Heart", "", "Medium Clinic"), d("Eyes", "Dr. Zz")];
   assert.deepEqual(list.sort(inOrder).map((x) => x.name || x.practice), ["Dr. Zz", "Zed Adams, APRN", "Medium Clinic", "Dr. Ann Young", "Dr. Aa"]);
+});
+
+test("alternate transportation has no out front time, and the calendar notices only when that changes the event", async () => {
+  const { noBus, outFront } = await import("../js/calendar.js");
+  const v = { id: "o", date: "2027-01-05", time: "15:00", address: "1 Test St\nWinter Park, FL", doctorName: "Dr. Sample", specialty: "Ears" };
+  const alternate = { ...v, alternate: true };
+  assert.ok(noBus(alternate) && !noBus(v));
+  assert.equal(outFront(alternate, BUS), null);
+  assert.equal(eventFor(alternate, BUS).title, "Dr. Sample 3:00");
+  const kept = {};
+  const log = createCalendarLog({ getItem: (k) => kept[k] ?? null, setItem: (k, x) => { kept[k] = x; } });
+  log.sent(v); log.confirm("o");
+  assert.equal(log.state(alternate), "old");
+  assert.equal(log.changed(alternate), "bus ride");
+  log.sent({ ...v, special: true }); log.confirm("o");
+  assert.equal(log.state({ ...alternate, special: true }), "current");
 });

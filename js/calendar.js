@@ -17,8 +17,10 @@ export const streetOf = (x) => (atHome(x) ? x.address.slice(AT_HOME.length).trim
  */
 export const rideKey = (v) => `${v.date}|${v.time}|${v.address}`;
 export const hasRide = (v) => !v.special || v.ride === rideKey(v);
+/** True when the bus and the front desk have no part in a visit: it is at home, or alternate transportation is arranged. */
+export const noBus = (v) => atHome(v) || !!v.alternate;
 /** When to be out front, or null when no bus is needed or known to come. */
-export const outFront = (v, bus) => (!atHome(v) && hasRide(v) ? readyBy(bus, v.date, v.time) : null);
+export const outFront = (v, bus) => (!noBus(v) && hasRide(v) ? readyBy(bus, v.date, v.time) : null);
 
 /**
  * The event starts when to be out front for the bus, so the title gives both times: that one, then the appointment's.
@@ -72,8 +74,8 @@ export function rideEmail(to, visits, cancelled = [], rider = "") {
   const subject = `Doctor rides${rider ? ` for ${rider}` : ""}${news.length ? `: ${news.map(([word, list]) => `${word} ${list.map(short).join(", ")}`).join("; ")}` : ""}`;
   const body = [
     "Hello,",
-    !news.length ? "These are all of our coming doctor visits. Nothing has changed."
-      : `These are all of our coming doctor visits, in order of date.${items.some((x) => !x.heading) ? " The ones with no heading have not changed." : ""}`,
+    !news.length ? "These are all of our coming doctor visits that need a ride. Nothing has changed."
+      : `These are all of our coming doctor visits that need a ride, in order of date.${items.some((x) => !x.heading) ? " The ones with no heading have not changed." : ""}`,
     ...items.map(({ heading, lines }) => [heading && `*** ${heading} ***`, ...lines].filter(Boolean).join("\r\n")),
     "Please let me know that the rides are set.", ["Thank you", rider].filter(Boolean).join("\r\n"),
   ].join("\r\n\r\n");
@@ -99,7 +101,7 @@ const LOG = "dr.calendar";
 export function createCalendarLog(storage) {
   const read = () => { try { return JSON.parse(storage.getItem(LOG)) || {}; } catch { return {}; } };
   const write = (all) => storage.setItem(LOG, JSON.stringify(all));
-  const stamp = (v) => [v.date, v.time, v.address, ...(v.patient ? [v.patient] : []), ...(v.special ? ["special"] : []), ...(v.special && hasRide(v) ? ["ride"] : [])].join("|");
+  const stamp = (v) => [v.date, v.time, v.address, ...(v.patient ? [v.patient] : []), ...(v.special || v.alternate ? ["special"] : []), ...(v.special && !v.alternate && hasRide(v) ? ["ride"] : [])].join("|");
   return {
     /** It was sent, but only this person can say that it arrived. */
     sent: (v) => write({ ...read(), [v.id]: { waiting: true, stamp: stamp(v), title: v.doctorName, date: v.date, time: v.time, address: v.address, patient: v.patient || "" } }),
