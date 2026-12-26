@@ -375,7 +375,7 @@ const areaOf = (v) => store.get(v.doctorId)?.offices.find((o) => o.address === v
 const fitLine = (v) => {
   if (atHome(v)) return null;
   const fits = busCanMake(areaOf(v), v);
-  return h("p", { class: fits ? "kind" : "kind note" }, fits ? "Fits the bus schedule" : "Outside of bus schedule");
+  return h("p", { class: fits ? "kind" : "kind note" }, fits ? "(Fits the bus schedule)" : "Outside of bus schedule");
 };
 
 function visitCard(v) {
