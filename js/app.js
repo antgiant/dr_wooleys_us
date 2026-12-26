@@ -69,6 +69,8 @@ const longDate = (ymd) => toDate(ymd).toLocaleDateString("en-US", {
 const shortDate = (ymd) => toDate(ymd).toLocaleDateString("en-US", { month: "long", day: "numeric" });
 const telLink = (phone) => `tel:${phone.replace(/[^\d+,;#*]/g, "")}`;
 const callButton = (phone, label, cls = "") => phone && h("a", { class: `btn ${cls}`, href: telLink(phone) }, label);
+/** An office's numbers, the main one first. `phone2` is optional, and the calendar only ever uses the main one. */
+const phonesOf = (o) => [...new Set([o.phone, o.phone2].filter(Boolean))];
 const back = (href, text = "Back") => h("a", { class: "back", href }, `‹ ${text}`);
 const and = (list) => new Intl.ListFormat("en", { type: "conjunction" }).format(list);
 /**
@@ -546,7 +548,7 @@ function chooseOffice(docId, visitId) {
   const chooseHome = async () => {
     if (await beingEdited(d)) return;
     const now = store.get(d.id);
-    const o = now.offices.find(atHome) || { id: newId(), address: AT_HOME, area: "home", phone: now.offices[0].phone };
+    const o = now.offices.find(atHome) || { id: newId(), address: AT_HOME, area: "home", phone: now.offices[0].phone, phone2: now.offices[0].phone2 };
     if (now.offices.includes(o) || attempt(() => store.put({ ...now, offices: [...now.offices, o] }))) choose(o);
   };
   const fields = officeFields({}, 0, "New office");
@@ -608,7 +610,7 @@ function chooseTime(docId, officeId, visitId) {
   }
   return [
     ...head,
-    callButton(o.phone, [h("span", {}, "Call Office"), h("span", { class: "number" }, o.phone)], "main call"),
+    phonesOf(o).map((phone, i) => callButton(phone, [h("span", {}, i ? "Call Second Number" : "Call Office"), h("span", { class: "number" }, phone)], i ? "call" : "main call")),
     ridesBox(o.area),
     monthView(o.area),
     pick.day && timesView(o.area),
@@ -753,7 +755,8 @@ function visitPage(id) {
       h("p", { class: "when" }, longDate(v.date), h("br"), niceTime(v.time)),
       h("p", { class: "address" }, [v.practice, streetOf(v)].filter(Boolean).join("\n")),
       !past && readyLine(v),
-      callButton(v.phone, "Call the Doctor's Office")),
+      callButton(v.phone, "Call the Doctor's Office"),
+      office?.phone2 && office.phone2 !== v.phone && callButton(office.phone2, "Call Their Second Number")),
     !past && h("section", { class: "card" },
       calendarLine(v, true),
       inCalendar === "old" && h("p", {}, `The ${calendar.changed(v)} changed. Tap to fix your calendar.`),
@@ -886,7 +889,7 @@ function importPage() {
   const doctorRow = (d) => {
     const specialty = h("input", { autocomplete: "off", autocapitalize: "words", value: d.specialty });
     const more = h("label", {}, "Specialty", specialty);
-    return row(doctorRows, { d, specialty }, titleOf(d), [practiceOf(d), ...d.offices.map((o) => o.address), d.offices[0].phone], d.current, more,
+    return row(doctorRows, { d, specialty }, titleOf(d), [practiceOf(d), ...d.offices.map((o) => o.address), ...phonesOf(d.offices[0])], d.current, more,
       (on) => { more.hidden = !on; specialty.required = on; });
   };
   const near = (d) => d.offices.some((o) => o.area !== "none");
@@ -909,7 +912,7 @@ function importPage() {
   };
   // A coming visit goes by its office's address, so that address waits until the visit is over.
   const fixes = fixesFor(incoming.fixes, store.doctors()).filter((fix) => fix.field !== "address" || !store.visits().some((v) => v.doctorId === fix.doctor.id && v.address === fix.from && !isPast(v)));
-  const fixRow = (fix) => row(fixRows, { fix }, titleOf(fix.doctor), [fix.from, fix.from && "changes to", fix.to], !fix.ask);
+  const fixRow = (fix) => row(fixRows, { fix }, titleOf(fix.doctor), [fix.field === "phone2" && "Second phone", fix.from, fix.from && "changes to", fix.to], !fix.ask);
   const form = h("form", {
     class: "unsaved",
     onsubmit: (e) => {
@@ -954,7 +957,8 @@ function doctorDetails(id) {
     h("section", { class: "card" },
       practiceOf(d) && h("p", { class: "kind" }, practiceOf(d)),
       d.offices.map((o, i) => h("div", { class: "place" },
-        h("p", { class: "address" }, [o.address, o.phone].filter(Boolean).join("\n")),
+        h("p", { class: "address" }, o.address),
+        phonesOf(o).map((phone) => h("a", { class: "tel", href: telLink(phone) }, phone)),
         d.offices.length > 1 && checkRow(`usual-${d.id}`, !i, i ? "Make usual office" : "Usual office", () => makeUsual(d.id, o.id)))),
       h("a", { class: "btn", href: `#/doctor/${d.id}` }, "Edit")),
     visits.length > past.length && [h("h2", { class: "group" }, "Coming up"), visitList(visits.filter((v) => !isPast(v)))],
@@ -965,7 +969,7 @@ function doctorDetails(id) {
 
 const placeOf = (isHome, address, area) => (isHome ? { address: [AT_HOME, address].filter(Boolean).join("\n"), area: "home" } : { address, area });
 const readOffice = (f) => ({
-  id: f.dataset.office, ...placeOf(f.querySelector("[name=home]").checked, f.querySelector("[name=address]").value.trim(), f.querySelector("[name=area]").value), phone: f.querySelector("[name=phone]").value.trim(),
+  id: f.dataset.office, ...placeOf(f.querySelector("[name=home]").checked, f.querySelector("[name=address]").value.trim(), f.querySelector("[name=area]").value), phone: f.querySelector("[name=phone]").value.trim(), phone2: f.querySelector("[name=phone2]").value.trim(),
 });
 /** The browser checks for empty boxes; this also catches ones holding only spaces. */
 function filledIn(form) {
@@ -975,7 +979,7 @@ function filledIn(form) {
 }
 
 function officeFields(o, n, title = n ? "Another office" : "Usual office") {
-  if (atHome(o)) return officeFields({ id: o.id, phone: o.phone, address: streetOf(o), home: true }, n, title);
+  if (atHome(o)) return officeFields({ id: o.id, phone: o.phone, phone2: o.phone2, address: streetOf(o), home: true }, n, title);
   const areas = areasOf(bus());
   const gone = o.area && o.area !== "none" && !areas.includes(o.area); // set up under another schedule
   const area = h("select", { name: "area", required: true },
@@ -1000,6 +1004,7 @@ function officeFields(o, n, title = n ? "Another office" : "Usual office") {
     h("label", {}, "Address", optional, address),
     areaRow,
     h("label", {}, "Phone", h("input", { name: "phone", type: "tel", required: true, autocomplete: "off", value: o.phone || "" })),
+    h("label", {}, "Second phone", h("small", {}, "You can leave this empty"), h("input", { name: "phone2", type: "tel", autocomplete: "off", value: o.phone2 || "" })),
     n > 0 && h("button", {
       type: "button", onclick: () => {
         const first = box.parentElement.firstElementChild;

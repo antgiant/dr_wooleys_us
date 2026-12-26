@@ -502,3 +502,10 @@ test("a prepared list fills blanks and adds offices without replacing what someo
   const add = (address) => newOffices([{ doctor: "Dr Ann Sample", id: "n", address, area: "none", phone: "" }], [ann]).length;
   assert.deepEqual([add("1 Test Street\nSuite 4\nLongwood, FL 32750"), add("1 Other Rd\nOrlando, FL 32801"), add("9 Test St\nLongwood, FL 32750")], [0, 1, 1]);
 });
+
+test("a second number is kept beside the main one, and faxes are left out", () => {
+  const card = (...tel) => doctorsIn(["BEGIN:VCARD", "FN:Dr Ann Sample", ...tel, "ADR:;;1 Test St;Longwood;FL;32750;", "END:VCARD"].join("\r\n"))[0].offices[0];
+  const two = card("TEL;type=FAX;type=pref:407-555-0109", "TEL;type=WORK;type=pref:407-555-0101", "TEL;type=CELL:+1 (407) 555-0102");
+  assert.deepEqual([two.phone, two.phone2], ["407-555-0101", "+1 (407) 555-0102"]);
+  assert.equal("phone2" in card("TEL:407-555-0101", "TEL:(407) 555-0101"), false, "one number written twice");
+});

@@ -55,14 +55,16 @@ export function doctorsIn(text, areaOf = () => "") {
   }
   return found.map((c) => {
     const phone = (c.tel.find((t) => t.first) || c.tel[0])?.phone || "";
-    const offices = c.adr.map((a) => officeIn(a, areaOf)).filter(Boolean).map((o) => ({ ...o, phone }));
+    const phone2 = c.tel.find((t) => t.phone.replace(/\D/g, "").slice(-10) !== phone.replace(/\D/g, "").slice(-10))?.phone;
+    const phones = { phone, ...(phone2 && { phone2 }) };
+    const offices = c.adr.map((a) => officeIn(a, areaOf)).filter(Boolean).map((o) => ({ ...o, ...phones }));
     // The same place is often there twice, once without its suite.
     const places = offices.filter((o, i) => !offices.some((x, j) => j !== i && x.address.startsWith(o.address.split("\n")[0]) && (x.address.length > o.address.length || (x.address === o.address && j < i))));
     const practice = practiceIn(c.org);
     return {
       name: c.name === practice ? "" : c.name, practice: practice || (c.name ? "" : c.org),
       specialty: c.title || specialtyIn(c.org) || specialtyIn(c.note) || specialtyIn(c.name),
-      offices: places.length ? places : [{ address: "", area: "none", phone }], current: !NOT_CURRENT.test(c.note),
+      offices: places.length ? places : [{ address: "", area: "none", ...phones }], current: !NOT_CURRENT.test(c.note),
     };
   }).filter((d) => d.name || d.practice);
 }
