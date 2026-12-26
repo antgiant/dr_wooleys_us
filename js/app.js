@@ -850,14 +850,14 @@ function doctors() {
   ];
 }
 
-let incoming = null; // { doctors, fixes, offices, visits } read from a file, while someone picks which to add
+let incoming = null; // { doctors, fixes, offices, removals, visits } read from a file, while someone picks which to add
 /** Adds doctors from a contacts file, or everything in a prepared list. Nothing is saved until it is picked. */
 function importPage() {
   const problem = h("p", { class: "error", role: "alert" });
   const file = h("input", {
     type: "file", accept: ".vcf,text/vcard,text/x-vcard,.json,application/json", hidden: true, onchange: async () => {
       const text = await file.files[0].text();
-      const read = additionsIn(text) || { doctors: doctorsIn(text, (city) => areaFromAddress(areasOf(bus()), city)), fixes: [], offices: [], visits: [] };
+      const read = additionsIn(text) || { doctors: doctorsIn(text, (city) => areaFromAddress(areasOf(bus()), city)), fixes: [], offices: [], removals: [], visits: [] };
       if (!Object.values(read).some((list) => list.length)) { problem.textContent = "There is nothing to add in that file."; return; }
       incoming = read;
       render();
@@ -873,11 +873,12 @@ function importPage() {
   const visitRows = [];
   const fixRows = [];
   const officeRows = [];
+  const removalRows = [];
   const picked = (rows) => rows.filter((r) => r.box.checked);
   const count = () => {
     for (const [who, field] of names) field.required = !!who && picked(visitRows).some((r) => r.v.who === who);
-    const words = [[doctorRows, "Doctor"], [visitRows, "Visit"], [officeRows, "Office"], [fixRows, "Correction"]].map(([rows, one]) => [picked(rows).length, one]).filter(([n]) => n).map(([n, one]) => `${n} ${one}${n === 1 ? "" : "s"}`);
-    for (const b of buttons) { b.textContent = words.length ? `Add ${and(words)}` : "Nothing to Add"; b.disabled = !words.length; }
+    const words = [[doctorRows, "Doctor"], [visitRows, "Visit"], [officeRows, "Office"], [fixRows, "Correction"], [removalRows, "Removal"]].map(([rows, one]) => [picked(rows).length, one]).filter(([n]) => n).map(([n, one]) => `${n} ${one}${n === 1 ? "" : "s"}`);
+    for (const b of buttons) { b.textContent = words.length ? `${picked(removalRows).length ? "Save" : "Add"} ${and(words)}` : "Nothing to Add"; b.disabled = !words.length; }
   };
   const row = (rows, item, title, lines, checked = true, more = null, show = () => {}) => {
     const box = h("input", { type: "checkbox", checked, onchange: () => { show(box.checked); count(); } });
@@ -912,7 +913,11 @@ function importPage() {
   };
   // A coming visit goes by its office's address, so that address waits until the visit is over.
   const fixes = fixesFor(incoming.fixes, store.doctors()).filter((fix) => fix.field !== "address" || !store.visits().some((v) => v.doctorId === fix.doctor.id && v.address === fix.from && !isPast(v)));
-  const fixRow = (fix) => row(fixRows, { fix }, titleOf(fix.doctor), [fix.field === "phone2" && "Second phone", fix.from, fix.from && "changes to", fix.to], !fix.ask);
+  const removals = incoming.removals.flatMap(({ doctor, ...r }) => {
+    const d = store.doctors().find((x) => sameDoctor(x, { name: doctor }));
+    return d && !store.visits().some((v) => v.doctorId === d.id && !isPast(v)) ? [{ d, ...r }] : [];
+  });
+  const fixRow = (fix) => row(fixRows, { fix }, titleOf(fix.doctor), [{ phone2: "Second phone", others: "Also seen here" }[fix.field], fix.from, fix.from && "changes to", fix.to], !fix.ask);
   const form = h("form", {
     class: "unsaved",
     onsubmit: (e) => {
@@ -921,6 +926,7 @@ function importPage() {
       const saved = attempt(() => {
         for (const { fix } of picked(fixRows)) store.put(fixed(store.get(fix.doctor.id), fix));
         for (const { doctor, office } of picked(officeRows)) { const d = store.get(doctor.id); store.put({ ...d, offices: [...d.offices, office] }); }
+        for (const { d } of picked(removalRows)) store.remove(d.id);
         for (const { d, specialty } of picked(doctorRows)) addDoctor(d, specialty.value);
         for (const { v } of picked(visitRows)) addVisit(v);
         return true;
@@ -933,6 +939,7 @@ function importPage() {
     [...names].map(([who, field]) => h("label", {}, who ? `${who}'s name` : "Who are these visits for?", field)),
     group("Missing details", fixes.filter((fix) => !fix.ask).map(fixRow)),
     group("More offices", newOffices(incoming.offices, store.doctors()).map((x) => row(officeRows, x, titleOf(x.doctor), [x.office.address, x.office.phone]))),
+    group("Take off the list", removals.map(({ d, ask, why }) => row(removalRows, { d }, titleOf(d), [practiceOf(d), why], !ask))),
     group("Different from your list", fixes.filter((fix) => fix.ask).map(fixRow)),
     group("On the bus schedule", fresh.filter((d) => d.current && near(d)).map(doctorRow)),
     group("Where the bus doesn't go", fresh.filter((d) => d.current && !near(d)).map(doctorRow)),
@@ -960,6 +967,7 @@ function doctorDetails(id) {
         h("p", { class: "address" }, o.address),
         phonesOf(o).map((phone) => h("a", { class: "tel", href: telLink(phone) }, phone)),
         d.offices.length > 1 && checkRow(`usual-${d.id}`, !i, i ? "Make usual office" : "Usual office", () => makeUsual(d.id, o.id)))),
+      d.others && h("div", { class: "place" }, h("p", { class: "kind" }, "Also seen here"), h("p", { class: "address" }, d.others)),
       h("a", { class: "btn", href: `#/doctor/${d.id}` }, "Edit")),
     visits.length > past.length && [h("h2", { class: "group" }, "Coming up"), visitList(visits.filter((v) => !isPast(v)))],
     h("a", { class: "btn main", href: officeHref(d, d.offices[0]) }, "New Visit"),
@@ -1022,6 +1030,8 @@ function doctorPage(id) {
   const d = id === "new" ? { offices: [{}] } : store.get(id);
   if (!d) return doctors();
   const offices = h("div", {}, d.offices.map((o, i) => officeFields(o, i)));
+  const others = h("textarea", { name: "others", rows: 2, autocomplete: "off", autocapitalize: "words" });
+  others.value = d.others || "";
   const known = [...new Set(store.doctors().map((x) => x.specialty))];
   const form = h("form", {
     oninput: () => form.doctor.setCustomValidity(""),
@@ -1036,6 +1046,7 @@ function doctorPage(id) {
       if (changedSince(d)) return;
       const record = {
         id: d.id || newId(), kind: "doctor", ...(d.labs && { labs: d.labs }), specialty: form.specialty.value.trim(), name: form.doctor.value.trim(), practice: form.practice.value.trim(),
+        others: form.others.value.split("\n").map((line) => line.trim()).filter(Boolean).join("\n"),
         offices: [...offices.children].map(readOffice),
       };
       if (!attempt(() => store.put(record))) return;
@@ -1060,6 +1071,7 @@ function doctorPage(id) {
     h("datalist", { id: "known" }, known.map((k) => h("option", { value: k }))),
     h("label", {}, "Doctor's name", h("small", {}, "Leave blank to use the practice name"), h("input", { name: "doctor", autocomplete: "off", autocapitalize: "words", value: d.name || "" })),
     h("label", {}, "Practice Name", h("input", { name: "practice", autocomplete: "off", autocapitalize: "words", value: d.practice || "" })),
+    h("label", {}, "Also Seen Here", h("small", {}, "Other providers at this practice, one on each line"), others),
     offices,
     h("button", { type: "button", onclick: () => offices.append(officeFields({}, 1)) }, "Add Another Office for This Doctor"),
     h("button", { class: "main" }, "Save Doctor"));
