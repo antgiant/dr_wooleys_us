@@ -1,6 +1,6 @@
 import { CONFIG } from "./config.js";
 import {
-  DAY_NAMES, DEFAULT_SCHEDULE, areaFromAddress, areasOf, firstRideDay, holidayOn, readyBy, ridesFor, timesOn, toDate, toTime, toYmd, versionOn,
+  DAY_NAMES, DEFAULT_SCHEDULE, areaFromAddress, areasOf, firstRideDay, fitsBus, holidayOn, readyBy, ridesFor, timesOn, toDate, toTime, toYmd, versionOn,
 } from "./schedule.js";
 import { createStore, exportText, newId, parseExport } from "./store.js";
 import { AT_HOME, atHome, createCalendarLog, eventFor, icsFor, hasRide, niceTime, outFront, removeLink, rideKey, setLink, streetOf, rideEmail } from "./calendar.js";
@@ -345,7 +345,15 @@ function rideLine(v) {
 }
 const readyLine = (v) => {
   const front = outFront(v, bus());
-  return front ? h("p", { class: "ready" }, `Be downstairs by ${niceTime(toTime(front))}`) : h("p", { class: "kind" }, atHome(v) ? AT_HOME : "Outside the bus schedule");
+  return [fitLine(v), front ? h("p", { class: "ready" }, `Be downstairs by ${niceTime(toTime(front))}`) : atHome(v) && h("p", { class: "kind" }, AT_HOME)];
+};
+/** The bus area a visit is in: what was set for that office, or else the town in the address. */
+const areaOf = (v) => store.get(v.doctorId)?.offices.find((o) => o.address === v.address)?.area || areaFromAddress(areasOf(bus()), v.address);
+/** Worked out each time from the schedule for that day. It says nothing about whether the ride is booked. */
+const fitLine = (v) => {
+  if (atHome(v)) return null;
+  const fits = busCanMake(areaOf(v), v);
+  return h("p", { class: fits ? "kind" : "kind note" }, fits ? "Fits the bus schedule" : "Outside of bus schedule");
 };
 
 function visitCard(v) {
@@ -353,8 +361,7 @@ function visitCard(v) {
     h("a", { class: "open", href: `#/visit/${v.id}` },
       h("p", { class: "when" }, longDate(v.date), h("br"), niceTime(v.time)),
       h("p", {}, h("strong", {}, v.doctorName), h("span", { class: "kind" }, v.specialty)),
-      !isPast(v) && readyLine(v),
-      stranded(v) && strandedNote()),
+      !isPast(v) && readyLine(v)),
     !isPast(v) && [calendarLine(v), deskLine(v), rideLine(v)],
     !isPast(v) && h("a", { class: "btn", href: `#/visit/${v.id}`, "aria-label": `Edit visit with ${v.doctorName}` }, "Edit"));
 }
@@ -433,14 +440,8 @@ const officesHref = (d, visitId) => `#/schedule/offices/${d.id}${visitId ? `/${v
 const titleOf = (d) => d.name || d.practice || "";
 const practiceOf = (d) => (d.name && d.practice) || "";
 const mapSearch = (d) => `https://maps.apple.com/search?query=${encodeURIComponent([d.name, d.practice, d.specialty].filter(Boolean).join(" "))}`;
-/** True for a coming visit the bus no longer covers, because the schedule changed after it was saved. */
-const stranded = (v) => {
-  const area = store.get(v.doctorId)?.offices.find((o) => o.address === v.address)?.area;
-  return !isPast(v) && !v.special && !atHome(v) && !!area && area !== "none" && !busCanMake(area, v);
-};
-const strandedNote = () => h("p", { class: "note" }, h("b", {}, "The bus schedule changed. "), "The bus may not go at this day and time.");
 /** True if the bus can make this day and time at an area, whatever the notice. */
-const busCanMake = (area, v) => timesOn(bus(), v.date, area, new Date(0)).includes(v.time);
+const busCanMake = (area, v) => fitsBus(bus(), v.date, v.time, area);
 
 function specialties() {
   const groups = bySpecialty();
@@ -542,7 +543,7 @@ function chooseTime(docId, officeId, visitId) {
       h("a", { class: "btn", href: officesHref(d, v?.id) }, "Change Office")),
   ];
   const special = h("button", { type: "button", onclick: () => { pick.special = true; pick.day = ""; render(); } }, "Other Day or Time");
-  if (pick.special || atHome(o)) return [...head, ownTimeForm(atHome(o))];
+  if (pick.special || atHome(o)) return [...head, ownTimeForm(atHome(o), o.area)];
   if (!bus().versions.some((x) => ridesFor(x, o.area).length)) {
     return [...head, h("div", { class: "card note" }, h("p", {}, "The bus schedule does not list this office's area, so there are no ride times to show."),
       h("p", {}, "Call the front desk to ask about a ride.")),
@@ -560,7 +561,7 @@ function chooseTime(docId, officeId, visitId) {
 }
 
 /** Any day and time, for a visit outside the bus schedule or at home. */
-function ownTimeForm(isHome) {
+function ownTimeForm(isHome, area) {
   const form = h("form", {
     class: "card",
     oninput: () => { pick.day = form.day.value; pick.own = form.time.value; form.time.setCustomValidity(""); },
@@ -573,6 +574,9 @@ function ownTimeForm(isHome) {
       }
       pick.day = form.day.value;
       pick.time = form.time.value;
+      // A time the bus makes anyway, with enough notice, is a regular ride.
+      const notice = toDate(pick.day, pick.time) - new Date() >= bus().notice * 3600e3;
+      pick.special = !isHome && !(notice && busCanMake(area, { date: pick.day, time: pick.time }));
       render();
     },
   },
@@ -650,7 +654,7 @@ function confirmVisit(d, o, old) {
       h("p", { class: "when" }, longDate(pick.day), h("br"), niceTime(pick.time)),
       h("p", {}, h("strong", {}, titleOf(d)), h("span", { class: "kind" }, d.specialty), practiceOf(d)),
       h("p", { class: "address" }, streetOf(o)),
-      readyLine({ date: pick.day, time: pick.time, address: o.address, special: pick.special })),
+      readyLine({ doctorId: d.id, date: pick.day, time: pick.time, address: o.address, special: pick.special })),
     h("label", {}, "Who is this visit for?",
       h("input", { name: "patient", autocomplete: "off", autocapitalize: "words", value: pick.patient, oninput: (e) => { pick.patient = e.target.value; } })),
     h("button", {
@@ -688,7 +692,6 @@ function visitPage(id) {
       h("p", { class: "when" }, longDate(v.date), h("br"), niceTime(v.time)),
       h("p", { class: "address" }, [v.practice, streetOf(v)].filter(Boolean).join("\n")),
       !past && readyLine(v),
-      stranded(v) && strandedNote(),
       callButton(v.phone, "Call the Doctor's Office")),
     !past && h("section", { class: "card" },
       calendarLine(v),

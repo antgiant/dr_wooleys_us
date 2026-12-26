@@ -79,6 +79,10 @@ export function timesOn(bus, ymd, area, now = new Date()) {
   return [...out].sort();
 }
 
+/** True if a day and time is within the bus hours for an area, whatever the notice. */
+export const fitsBus = (bus, ymd, time, area) =>
+  ridesFor(versionOn(bus, ymd), area).some((r) => r.days.includes(toDate(ymd).getDay()) && r.first <= time && time <= r.last);
+
 /** First day in the next two months with a time available. */
 export function firstRideDay(bus, area, now = new Date()) {
   for (let i = 0; i < 62; i++) {

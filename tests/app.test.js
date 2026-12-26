@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 process.env.TZ = "America/New_York";
-const { DEFAULT_SCHEDULE: BUS, areaFromAddress, areasOf, firstRideDay, holidayOn, readyBy, timesOn, toTime, withNewYear } = await import("../js/schedule.js");
+const { DEFAULT_SCHEDULE: BUS, areaFromAddress, areasOf, firstRideDay, fitsBus, holidayOn, readyBy, timesOn, toTime, withNewYear } = await import("../js/schedule.js");
 const { createStore, mergeRecords, exportText, parseExport } = await import("../js/store.js");
 const { createCalendarLog, eventFor, icsFor, removeLink, setLink } = await import("../js/calendar.js");
 const { findLink, joinFolder, needsSignIn, signInProblem, oneDriveFiles, shareId, startFolder, syncOnce } = await import("../js/cloud.js");
@@ -424,4 +424,12 @@ test("a failed sign-in shows Microsoft's reason", () => {
   assert.equal(signInProblem(e("access_denied", "AADSTS65004: User declined. Trace ID: 1 Timestamp: 2")), "Sign-in did not finish. Reason: AADSTS65004: User declined. (access_denied)");
   assert.match(signInProblem(e("invalid_client", "Error(s): 70002 - Timestamp: 2")), /Single-page application, not Web/);
   assert.match(signInProblem(e("invalid_request", "AADSTS9002326: Cross-origin")), /Single-page application, not Web/);
+});
+
+test("a visit fits the bus schedule by the hours for its own day and town", () => {
+  assert.ok(fitsBus(BUS, "2026-12-28", "15:00", "Longwood")); // Monday
+  assert.ok(fitsBus(BUS, "2026-12-28", "10:20", "Longwood"), "any minute within the hours");
+  assert.ok(!fitsBus(BUS, "2027-01-04", "15:00", "Longwood"), "the hours are shorter from January 1");
+  assert.ok(!fitsBus(BUS, "2026-12-29", "10:00", "Longwood"), "no bus on Tuesday");
+  assert.ok(!fitsBus(BUS, "2026-12-28", "10:00", "none"));
 });
