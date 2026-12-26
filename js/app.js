@@ -2,7 +2,7 @@ import { CONFIG } from "./config.js";
 import {
   DAY_NAMES, DEFAULT_SCHEDULE, areaFromAddress, areasOf, firstRideDay, fitsBus, holidayOn, readyBy, ridesFor, timesOn, toDate, toTime, toYmd, versionOn,
 } from "./schedule.js";
-import { createStore, exportText, newId, parseExport } from "./store.js";
+import { createStore, exportText, inOrder, newId, parseExport } from "./store.js";
 import { AT_HOME, atHome, createCalendarLog, eventFor, icsFor, niceTime, outFront, removeLink, setLink, streetOf, rideEmail } from "./calendar.js";
 import { createCloud } from "./cloud.js";
 import { TOUCH_MS, createEdits } from "./edits.js";
@@ -111,7 +111,7 @@ const isPast = (v) => toDate(v.date, v.time).getTime() + 3600e3 * 3 < Date.now()
 const bySpecialty = () => {
   const groups = new Map();
   for (const d of store.doctors()) {
-    const key = d.specialty.toLowerCase();
+    const key = d.specialty.trim().toLowerCase();
     if (!groups.has(key)) groups.set(key, { key, name: d.specialty, doctors: [] });
     groups.get(key).doctors.push(d);
   }
@@ -779,8 +779,9 @@ function doctors() {
   return [
     h("h1", {}, "My doctors"),
     h("a", { class: "btn main", href: "#/doctor/new" }, "Add Doctor"),
-    list.length > 0 && h("nav", { class: "card list", "aria-label": "My doctors" }, list.map((d) => h("a", { href: `#/doctors/${d.id}` },
-      h("strong", {}, titleOf(d)), practiceOf(d) && h("span", {}, practiceOf(d)), h("span", { class: "kind" }, d.specialty)))),
+    bySpecialty().map((g) => [h("h2", { class: "group" }, g.name || "Other"),
+      h("nav", { class: "card list", "aria-label": g.name || "Other" }, g.doctors.map((d) => h("a", { href: `#/doctors/${d.id}` },
+        h("strong", {}, titleOf(d)), practiceOf(d) && h("span", {}, practiceOf(d)))))]),
     !list.length && h("p", { class: "kind" }, "No doctors yet."),
     lab && h("button", { type: "button", onclick: () => { if (attempt(() => store.put(lab))) render(true); } }, "Add Nearby Quest Labs"),
     h("a", { class: "btn", href: "#/import" }, "Add from a File"),
@@ -830,7 +831,7 @@ function importPage() {
   };
   const near = (d) => d.offices.some((o) => o.area !== "none");
   const group = (title, list) => list.length > 0 && [h("h2", {}, title), list];
-  const fresh = incoming.doctors.filter((d) => !store.doctors().some((x) => sameDoctor(x, d)));
+  const fresh = incoming.doctors.filter((d) => !store.doctors().some((x) => sameDoctor(x, d))).sort(inOrder);
   const past = fresh.filter((d) => !d.current);
   const known = incoming.doctors.length - fresh.length;
   const visits = newVisits(incoming.visits, store.visits()).filter((v) => !isPast(v));

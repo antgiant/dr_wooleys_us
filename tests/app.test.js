@@ -433,3 +433,15 @@ test("a visit fits the bus schedule by the hours for its own day and town", () =
   assert.ok(!fitsBus(BUS, "2026-12-29", "10:00", "Longwood"), "no bus on Tuesday");
   assert.ok(!fitsBus(BUS, "2026-12-28", "10:00", "none"));
 });
+
+test("doctors are in order of specialty, then last name", async () => {
+  const { filedUnder, inOrder } = await import("../js/store.js");
+  assert.equal(filedUnder({ name: "Dr. Ann B. Sample, MD" }), "sample ann b");
+  assert.equal(filedUnder({ name: "Dr Test C. Sample de la Test" }), "sample de la test test c");
+  assert.equal(filedUnder({ name: "Dr Sample" }), "sample");
+  assert.equal(filedUnder({ name: "Pat Example APRN" }), "example pat");
+  assert.equal(filedUnder({ name: "", practice: "The Test Clinic" }), "test clinic");
+  const d = (specialty, name, practice = "") => ({ specialty, name, practice });
+  const list = [d("", "Dr. Aa"), d("Heart", "Dr. Ann Young"), d("heart", "Zed Adams, APRN"), d("Heart", "", "Medium Clinic"), d("Eyes", "Dr. Zz")];
+  assert.deepEqual(list.sort(inOrder).map((x) => x.name || x.practice), ["Dr. Zz", "Zed Adams, APRN", "Medium Clinic", "Dr. Ann Young", "Dr. Aa"]);
+});

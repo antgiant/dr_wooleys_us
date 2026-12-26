@@ -28,6 +28,25 @@ export function mergeRecords(a, b) {
 export const newId = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(9)), (b) => b.toString(36).padStart(2, "0")).join("");
 
+const PARTICLES = /^(?:da|de|del|della|der|di|dos|du|la|le|st|van|von)$/i;
+/**
+ * The name to file a doctor under, as "sample ann b": the last name, then the rest. It is the last word, or
+ * everything after the first name when that has a word like "de" in it. A place is filed under its own name.
+ */
+export function filedUnder({ name, practice }) {
+  if (!name) return (practice || "").replace(/^the /i, "").toLowerCase();
+  const words = name.split(",")[0].replace(/\./g, "").trim().split(/\s+/).filter((w, i) => !(i === 0 && /^(?:dr|doctor)$/i.test(w)));
+  while (words.length > 1 && /^(?:MD|DO|DPM|DDS|DMD|OD|PhD|PA|PA-C|NP|ARNP|APRN|RN|FACS|FACC|Jr|Sr|II|III|IV)$/i.test(words.at(-1))) words.pop();
+  let at = words.length - 1;
+  if (words.slice(1).some((w) => PARTICLES.test(w))) at = words.findIndex((w, i) => i > 0 && w.length > 1);
+  return [...words.slice(at), ...words.slice(0, at)].join(" ").toLowerCase();
+}
+/** By specialty from A to Z, with those without one at the end, then by last name. */
+export const inOrder = (a, b) => {
+  const [x, y] = [a, b].map((d) => d.specialty.trim().toLowerCase());
+  return !x - !y || x.localeCompare(y) || filedUnder(a).localeCompare(filedUnder(b));
+};
+
 export function createStore(storage) {
   let records = {};
   const listeners = new Set();
@@ -43,7 +62,7 @@ export function createStore(storage) {
   const list = (kind) => Object.values(records).filter((r) => r.kind === kind && !r.deleted);
 
   return {
-    doctors: () => list("doctor").sort((a, b) => a.specialty.localeCompare(b.specialty) || (a.name || a.practice || "").localeCompare(b.name || b.practice || "")),
+    doctors: () => list("doctor").sort(inOrder),
     visits: () => list("visit").sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)),
     get: (id) => (records[id] && !records[id].deleted ? records[id] : undefined),
     settings: () => ({ rider: "", visitMinutes: 60, ...records.settings }),
