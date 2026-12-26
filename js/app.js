@@ -917,7 +917,7 @@ function importPage() {
     const d = store.doctors().find((x) => sameDoctor(x, { name: doctor }));
     return d && !store.visits().some((v) => v.doctorId === d.id && !isPast(v)) ? [{ d, ...r }] : [];
   });
-  const fixRow = (fix) => row(fixRows, { fix }, titleOf(fix.doctor), [{ phone2: "Second phone", others: "Also seen here" }[fix.field], fix.from, fix.from && "changes to", fix.to], !fix.ask);
+  const fixRow = (fix) => row(fixRows, { fix }, titleOf(fix.doctor), [{ phone2: "Second phone", others: "Other providers" }[fix.field], fix.from, fix.from && "changes to", fix.to], !fix.ask);
   const form = h("form", {
     class: "unsaved",
     onsubmit: (e) => {
@@ -960,6 +960,7 @@ function doctorDetails(id) {
   return [
     back("#/doctors", "Doctors"),
     h("h1", {}, titleOf(d)),
+    d.others && h("p", { class: "others" }, d.others),
     h("p", { class: "under" }, d.specialty),
     h("section", { class: "card" },
       practiceOf(d) && h("p", { class: "kind" }, practiceOf(d)),
@@ -967,7 +968,6 @@ function doctorDetails(id) {
         h("p", { class: "address" }, o.address),
         phonesOf(o).map((phone) => h("a", { class: "tel", href: telLink(phone) }, phone)),
         d.offices.length > 1 && checkRow(`usual-${d.id}`, !i, i ? "Make usual office" : "Usual office", () => makeUsual(d.id, o.id)))),
-      d.others && h("div", { class: "place" }, h("p", { class: "kind" }, "Also seen here"), h("p", { class: "address" }, d.others)),
       h("a", { class: "btn", href: `#/doctor/${d.id}` }, "Edit")),
     visits.length > past.length && [h("h2", { class: "group" }, "Coming up"), visitList(visits.filter((v) => !isPast(v)))],
     h("a", { class: "btn main", href: officeHref(d, d.offices[0]) }, "New Visit"),
@@ -1071,7 +1071,7 @@ function doctorPage(id) {
     h("datalist", { id: "known" }, known.map((k) => h("option", { value: k }))),
     h("label", {}, "Doctor's name", h("small", {}, "Leave blank to use the practice name"), h("input", { name: "doctor", autocomplete: "off", autocapitalize: "words", value: d.name || "" })),
     h("label", {}, "Practice Name", h("input", { name: "practice", autocomplete: "off", autocapitalize: "words", value: d.practice || "" })),
-    h("label", {}, "Also Seen Here", h("small", {}, "Other providers at this practice, one on each line"), others),
+    h("label", {}, "Other Providers", h("small", {}, "Others you see at this practice, one on each line"), others),
     offices,
     h("button", { type: "button", onclick: () => offices.append(officeFields({}, 1)) }, "Add Another Office for This Doctor"),
     h("button", { class: "main" }, "Save Doctor"));

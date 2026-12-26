@@ -74,6 +74,7 @@ button.office .choose { align-self: stretch; margin: .4rem 0 0; }
 .error { color: var(--stop); font-weight: 600; }
 .place + .place { border-top: 1px solid var(--line); margin-top: 1.1rem; padding-top: .2rem; }
 .address { white-space: pre-line; }
+h1 + .others { white-space: pre-line; margin: -.7rem 0 .9rem; font-size: 1.25rem; font-weight: 600; line-height: 1.35; } .others + .under { margin-top: 0; }
 .tel { display: block; width: fit-content; padding: .35rem 0; color: var(--go); }
 
 label { display: block; font-weight: 600; margin: 1rem 0; }
