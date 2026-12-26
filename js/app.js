@@ -3,7 +3,7 @@ import {
   DAY_NAMES, DEFAULT_SCHEDULE, areaFromAddress, areasOf, firstRideDay, fitsBus, holidayOn, readyBy, ridesFor, timesOn, toDate, toTime, toYmd, versionOn,
 } from "./schedule.js";
 import { createStore, exportText, newId, parseExport } from "./store.js";
-import { AT_HOME, atHome, createCalendarLog, eventFor, icsFor, hasRide, niceTime, outFront, removeLink, rideKey, setLink, streetOf, rideEmail } from "./calendar.js";
+import { AT_HOME, atHome, createCalendarLog, eventFor, icsFor, niceTime, outFront, removeLink, setLink, streetOf, rideEmail } from "./calendar.js";
 import { createCloud } from "./cloud.js";
 import { TOUCH_MS, createEdits } from "./edits.js";
 import { labsToAdd } from "./labs.js";
@@ -330,20 +330,6 @@ function deskLine(v, still = false) {
   const line = jobLine(deskDone(v), "Front desk notified", "Front desk not notified");
   return still || deskDone(v) ? line : visitDeskButton(v, false, line);
 }
-/** Whether the front desk agreed to take a visit outside the bus schedule. */
-function rideLine(v, still = false) {
-  if (!v.special || atHome(v)) return null;
-  const line = jobLine(hasRide(v), "Bus ride confirmed", "Bus ride not confirmed");
-  return still || hasRide(v) ? line : h("button", { class: "do", type: "button", onclick: () => askRide(v) }, line);
-}
-function askRide(v) {
-  const box = h("dialog", { onclose: () => box.remove() }, h("p", {}, "Did the front desk confirm the bus ride?"),
-    h("button", { class: "main", type: "button", onclick: () => { box.close(); switchRide(v); } }, "Yes"),
-    h("button", { type: "button", onclick: () => box.close() }, "Not Yet"));
-  view.append(box);
-  box.showModal();
-}
-
 // On a visit's own page a status can be set by hand, for when someone did it another way or it did not work.
 const markButton = (done, word, onclick) => h("button", { type: "button", onclick }, `Mark as ${done ? "Not " : ""}${word}`);
 const markCalendar = (v) => markButton(calendarDone(v), "Updated", () => {
@@ -356,15 +342,6 @@ const markDesk = (v) => markButton(deskDone(v), "Notified", () => {
   setStep(v, atHome(v) || deskDone(v) ? { told: "", toldFor: "" } : { told: stampOf(v), toldFor: v.patient || "" });
   switched(v);
 });
-const markRide = (v) => markButton(hasRide(v), "Confirmed", () => switchRide(v));
-/** Once a ride is confirmed, the calendar gets the out front time. */
-function switchRide(v) {
-  if (changedSince(v)) return;
-  const saved = attempt(() => store.put({ ...v, ride: hasRide(v) ? "" : rideKey(v) }));
-  if (saved && hasRide(saved)) setStep(saved, { told: stampOf(saved), toldFor: saved.patient || "" }); // they agreed to it, so they know
-  if (saved && hasShortcut()) schedule(saved, false);
-  else render(true);
-}
 const readyLine = (v) => {
   const front = outFront(v, bus());
   return [fitLine(v), front ? h("p", { class: "ready" }, `Be downstairs by ${niceTime(toTime(front))}`) : atHome(v) && h("p", { class: "kind" }, AT_HOME)];
@@ -384,7 +361,7 @@ function visitCard(v) {
       h("p", { class: "when" }, longDate(v.date), h("br"), niceTime(v.time)),
       h("p", {}, h("strong", {}, v.doctorName), h("span", { class: "kind" }, v.specialty)),
       !isPast(v) && readyLine(v)),
-    !isPast(v) && [calendarLine(v), deskLine(v), rideLine(v)],
+    !isPast(v) && [calendarLine(v), deskLine(v)],
     !isPast(v) && h("a", { class: "btn", href: `#/visit/${v.id}`, "aria-label": `Edit visit with ${v.doctorName}` }, "Edit"));
 }
 /** The other phone may have added it, and then this phone's own calendar has nothing to say. */
@@ -739,7 +716,6 @@ function visitPage(id) {
       visitDeskButton(v, steps.told),
       frontDesk().email && callButton(frontDesk().phone, "Call Front Desk"),
       markDesk(v)),
-    !past && v.special && !atHome(v) && h("section", { class: "card" }, rideLine(v, true), markRide(v)),
     !past && store.get(v.doctorId) && h("a", { class: "btn", href: officesHref(store.get(v.doctorId), v.id) }, "Change Office"),
     !past && changeTime && h("a", { class: "btn", href: officeHref(changeTime.d, changeTime.o, v.id) }, "Change Day or Time"),
     !past && h("a", { class: "btn", href: `#/name/${id}` }, v.patient ? "Change Name" : "Add Name"),

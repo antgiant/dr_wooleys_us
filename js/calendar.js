@@ -11,7 +11,10 @@ export const AT_HOME = "At Home";
 export const atHome = (x) => x.address?.split("\n")[0] === AT_HOME;
 /** An address without that line. */
 export const streetOf = (x) => (atHome(x) ? x.address.slice(AT_HOME.length).trim() : x.address);
-/** What visit.ride holds once the facility agreed to take a visit outside the bus schedule: only good for this day, time and place. */
+/**
+ * What visit.ride holds when the facility agreed to take a visit outside the bus schedule: only good for this day, time and
+ * place. The app no longer asks about it, but visits saved with it keep their out front time.
+ */
 export const rideKey = (v) => `${v.date}|${v.time}|${v.address}`;
 export const hasRide = (v) => !v.special || v.ride === rideKey(v);
 /** When to be out front, or null when no bus is needed or known to come. */
