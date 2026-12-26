@@ -346,10 +346,15 @@ const markDesk = (v) => markButton(deskDone(v), noBus(v) ? "Bus Cancelled" : "Bu
   setStep(v, noBus(v) || deskDone(v) ? { told: "", toldFor: "" } : { told: stampOf(v), toldFor: v.patient || "" });
   switched(v);
 });
-const alternateLine = (v) => !atHome(v) && v.alternate && jobLine(true, "Alternate transportation arranged");
+const askAlternate = (v) => askYes("Is alternate transportation arranged?", () => switchAlternate(v));
+/** Only a visit outside the bus schedule has this still to do, and only until the bus is requested: it needs one ride or the other. */
+function alternateLine(v) {
+  if (atHome(v)) return null;
+  if (v.alternate) return jobLine(true, "Alternate transportation");
+  return !deskDone(v) && !busCanMake(areaOf(v), v) && h("button", { class: "do", type: "button", onclick: () => askAlternate(v) }, jobLine(false, "", "Alternate transportation"));
+}
 /** Whether the bus is needed is only ever this person's choice: a visit outside the schedule may still get a ride. */
-const alternateButton = (v) => h("button", { type: "button", onclick: () => (v.alternate ? switchAlternate(v) : askYes("Is alternate transportation arranged?", () => switchAlternate(v))) },
-  v.alternate ? "Use the Bus Instead" : "Alternate Transportation");
+const alternateButton = (v) => h("button", { type: "button", onclick: () => (v.alternate ? switchAlternate(v) : askAlternate(v)) }, v.alternate ? "Use the Bus Instead" : "Alternate Transportation");
 function askYes(words, then, no = "Not Yet", otherwise = () => {}) {
   const box = h("dialog", { onclose: () => box.remove() }, h("p", {}, words),
     h("button", { class: "main", type: "button", onclick: () => { box.close(); then(); } }, "Yes"),
@@ -396,7 +401,7 @@ function visitCard(v) {
       h("p", { class: "when" }, longDate(v.date), h("br"), niceTime(v.time)),
       h("p", {}, h("strong", {}, v.doctorName), h("span", { class: "kind" }, v.specialty)),
       !isPast(v) && readyLine(v)),
-    !isPast(v) && [calendarLine(v), alternateLine(v), deskLine(v), !noBus(v) && !busCanMake(areaOf(v), v) && alternateButton(v)],
+    !isPast(v) && [calendarLine(v), deskLine(v), alternateLine(v)],
     !isPast(v) && h("a", { class: "btn", href: `#/visit/${v.id}`, "aria-label": `Edit visit with ${v.doctorName}` }, "Edit"));
 }
 /** The other phone may have added it, and then this phone's own calendar has nothing to say. */
@@ -705,7 +710,7 @@ function confirmVisit(d, o, old) {
       readyLine({ doctorId: d.id, date: pick.day, time: pick.time, address: o.address, special: pick.special, alternate: pick.alternate }),
       !atHome(o) && h("label", { class: "choose" },
         h("input", { type: "checkbox", checked: pick.alternate, onchange: (e) => { pick.alternate = e.target.checked; render(true); } }),
-        h("span", { class: "box", "aria-hidden": "true" }, "✓"), "Alternate transportation arranged")),
+        h("span", { class: "box", "aria-hidden": "true" }, "✓"), "Alternate transportation")),
     h("label", {}, "Who is this visit for?",
       h("input", { name: "patient", autocomplete: "off", autocapitalize: "words", value: pick.patient, oninput: (e) => { pick.patient = e.target.value; } })),
     h("button", {
@@ -759,7 +764,7 @@ function visitPage(id) {
       markDesk(v)),
     !past && store.get(v.doctorId) && h("a", { class: "btn", href: officesHref(store.get(v.doctorId), v.id) }, "Change Office"),
     !past && changeTime && h("a", { class: "btn", href: officeHref(changeTime.d, changeTime.o, v.id) }, "Change Day or Time"),
-    !past && !atHome(v) && h("section", { class: "card" }, alternateLine(v), alternateButton(v)),
+    !past && !atHome(v) && h("section", { class: "card" }, v.alternate && alternateLine(v), alternateButton(v)),
     !past && h("a", { class: "btn", href: `#/name/${id}` }, v.patient ? "Change Name" : "Add Name"),
     past
       ? h("button", {
@@ -904,7 +909,7 @@ function importPage() {
     },
   },
     buttons[0],
-    group("Visits", visits.map((v) => row(visitRows, { v }, `${longDate(v.date)}, ${niceTime(v.time)}`, [v.who && `For ${v.who}`, v.doctor, v.area, v.alternate && "Alternate transportation arranged"]))),
+    group("Visits", visits.map((v) => row(visitRows, { v }, `${longDate(v.date)}, ${niceTime(v.time)}`, [v.who && `For ${v.who}`, v.doctor, v.area, v.alternate && "Alternate transportation"]))),
     [...names].map(([who, field]) => h("label", {}, who ? `${who}'s name` : "Who are these visits for?", field)),
     group("Corrections", fixesFor(incoming.fixes, store.doctors()).map((fix) => row(fixRows, { fix }, titleOf(fix.doctor), [`${fix.from}`, "changes to", fix.to]))),
     group("On the bus schedule", fresh.filter((d) => d.current && near(d)).map(doctorRow)),
