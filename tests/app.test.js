@@ -517,3 +517,19 @@ test("other providers are listed by degree, then by last name", async () => {
   assert.equal(providersInOrder(undefined), "");
   assert.equal(filedUnder({ name: "Pat Sample FNP-BC" }), "sample pat");
 });
+
+test("the usual office is first and the others go by distance", async () => {
+  const { milesTo, officesInOrder } = await import("../js/distance.js");
+  const o = (id, address) => ({ id, address });
+  const far = o("far", "1 Test St\nTampa, FL 33607");
+  const list = [far, o("orlando", "2 Test St\nOrlando, FL 32804"), o("odd", "Ask at the desk"), o("mary1", "3 Test St\nLake Mary, FL 32746-1234"), o("town", "4 Orlando Ave\nMaitland, FL"), o("mary2", "5 Test St\nLake Mary, FL 32746")];
+  assert.deepEqual(officesInOrder(list).map((x) => x.id), ["far", "town", "mary1", "mary2", "orlando", "odd"]);
+  assert.equal(officesInOrder([o("home", "At Home"), ...list])[0].id, "home");
+  assert.deepEqual([milesTo(far), milesTo(o("", ""))], [Infinity, Infinity]);
+  const store = createStore({ data: {}, getItem(k) { return this.data[k] ?? null; }, setItem(k, v) { this.data[k] = v; } });
+  store.put({ id: "d", kind: "doctor", name: "Dr. Ann Sample", specialty: "Heart", offices: list });
+  assert.equal(store.get("d").offices[1].id, "town");
+  assert.equal(store.doctors()[0].offices[1].id, "town");
+  store.put({ id: "settings", kind: "settings", scheduleId: "another" });
+  assert.equal(store.get("d").offices[1].id, "orlando", "the distances are not from another place");
+});

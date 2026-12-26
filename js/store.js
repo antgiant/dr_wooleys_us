@@ -5,6 +5,7 @@
  * copies from two devices merge record by record and the newest change wins. A deleted record stays as an
  * empty marker so that an older copy cannot bring it back.
  */
+import { officesInOrder } from "./distance.js";
 import { DEFAULT_SCHEDULE, toYmd, withNewYear } from "./schedule.js";
 
 const KEY = "dr.records";
@@ -85,11 +86,13 @@ export function createStore(storage) {
     storage.setItem(KEY, JSON.stringify(records)); // throws when storage is blocked or full; callers show it
     listeners.forEach((fn) => fn(local));
   };
-  const shown = (r) => (r.kind === "visit" ? upToDate(r, records[r.doctorId]) : r);
+  /** The distances are from the built-in schedule's place, so with another place in use the offices stay as they were added. */
+  const sorted = (d) => (d.offices?.length > 2 && (records.settings?.scheduleId || DEFAULT_SCHEDULE.id) === DEFAULT_SCHEDULE.id ? { ...d, offices: officesInOrder(d.offices) } : d);
+  const shown = (r) => (r.kind === "visit" ? upToDate(r, records[r.doctorId]) : r.kind === "doctor" ? sorted(r) : r);
   const list = (kind) => Object.values(records).filter((r) => r.kind === kind && !r.deleted);
 
   return {
-    doctors: () => list("doctor").sort(inOrder),
+    doctors: () => list("doctor").map(shown).sort(inOrder),
     visits: () => list("visit").map(shown).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)),
     get: (id) => (records[id] && !records[id].deleted ? shown(records[id]) : undefined),
     settings: () => ({ rider: "", visitMinutes: 60, ...records.settings }),
