@@ -404,8 +404,19 @@ function visitCard(v, underDay = false) {
       h("p", {}, h("strong", {}, v.doctorName), h("span", { class: "kind" }, v.specialty)),
       !isPast(v) && readyLine(v)),
     !isPast(v) && [calendarLine(v), deskLine(v), alternateLine(v)],
-    !isPast(v) && h("a", { class: "btn", href: `#/visit/${v.id}`, "aria-label": `Edit visit with ${v.doctorName}` }, "Edit"));
+    !isPast(v) && h("a", { class: "btn", href: `#/visit/${v.id}`, "aria-label": `Edit visit with ${v.doctorName}` }, "Edit"),
+    isPast(v) && deleteButton(v));
 }
+/** Takes a past visit off the list. Its calendar event stays and the front desk has nothing to hear. */
+const deleteButton = (v, then = () => render(true)) => h("button", {
+  class: "stop", type: "button", "aria-label": `Delete visit with ${v.doctorName} on ${longDate(v.date)}`,
+  onclick: () => askFirst(`Delete the ${longDate(v.date)} visit with ${v.doctorName}?${cloud.folder() ? " It will be deleted for everyone who shares this list." : ""}`, "Keep It", "Delete", () => {
+    if (removeVisit(v.id)) { calendar.forget(v.id); then(); }
+  }),
+}, "Delete");
+let pastOpen = false; // stays open while visits are deleted from it
+const pastVisits = (list) => list.length > 0 && h("details", { open: pastOpen, ontoggle: (e) => { if (e.target.isConnected) pastOpen = e.target.open; } },
+  h("summary", { class: "back" }, `Past Visits (${list.length})`), list.map((v) => visitCard(v)));
 /** The other phone may have added it, and then this phone's own calendar has nothing to say. */
 function calendarLabel(v) {
   if (calendar.state(v) === "old") return ["Update Calendar"];
@@ -469,7 +480,7 @@ function home() {
     cancelledCards(),
     hasDoctors && !next.length && h("h2", {}, "Coming up"),
     hasDoctors && (next.length ? [...new Set(next.map((v) => v.date))].map((day) => [h("h2", { class: "group" }, longDate(day)), next.filter((v) => v.date === day).map((v) => visitCard(v, true))]) : h("p", { class: "kind" }, "No visits scheduled.")),
-    past.length > 0 && h("details", {}, h("summary", { class: "back" }, `Past Visits (${past.length})`), past.map((v) => visitCard(v))),
+    pastVisits(past),
   ];
 }
 
@@ -770,9 +781,7 @@ function visitPage(id) {
     !past && !atHome(v) && h("section", { class: "card" }, v.alternate && alternateLine(v), alternateButton(v)),
     !past && h("a", { class: "btn", href: `#/name/${id}` }, v.patient ? "Change Name" : "Add Name"),
     past
-      ? h("button", {
-        class: "stop", type: "button", onclick: () => { if (confirm("Remove this visit from the list?") && removeVisit(id)) { calendar.forget(id); location.replace("#/"); } },
-      }, "Remove from List")
+      ? deleteButton(v, () => location.replace("#/"))
       : h("a", { class: "btn stop", href: `#/cancel/${id}` }, "Cancel This Visit"),
   ];
 }
@@ -942,7 +951,7 @@ function doctorDetails(id) {
         d.offices.length > 1 && checkRow(`usual-${d.id}`, !i, i ? "Make usual office" : "Usual office", () => makeUsual(d.id, o.id))))),
     h("a", { class: "btn main", href: officeHref(d, d.offices[0]) }, "New Visit"),
     visits.length > past.length && [h("h2", { class: "group" }, "Coming up"), visitList(visits.filter((v) => !isPast(v)))],
-    past.length > 0 && h("details", {}, h("summary", { class: "back" }, `Past Visits (${past.length})`), visitList(past)),
+    pastVisits(past),
     h("a", { class: "btn", href: `#/doctor/${d.id}` }, "Edit"),
   ];
 }
@@ -1451,7 +1460,7 @@ view.addEventListener("input", unsaved);
 view.addEventListener("click", (e) => { if (e.target.closest("form button[type=button]")) unsaved(e); }, true); // adds, moves or removes a part of the form
 
 message = await cloud.finishSignIn();
-addEventListener("hashchange", () => render());
+addEventListener("hashchange", () => { pastOpen = false; render(); });
 addEventListener("storage", (e) => { if (e.key === "dr.records") { store.reload(); refresh(); } });
 addEventListener("online", () => cloud.sync());
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { cloud.sync(); refresh(); stillEditing(); checkWaiting(); } });
