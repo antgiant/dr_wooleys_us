@@ -384,7 +384,7 @@ Pat Sample, Apt 1`);
   assert.doesNotMatch(same.body, /\*\*\*|accommodate|undefined|null/);
 });
 
-const { additionsIn, doctorsIn, fixesFor, newVisits, sameDoctor } = await import("../js/contacts.js");
+const { additionsIn, doctorsIn, fixed, fixesFor, newOffices, newVisits, sameDoctor } = await import("../js/contacts.js");
 test("doctors are read from a contacts file, wherever the details were typed", () => {
   const card = (...lines) => ["BEGIN:VCARD", "VERSION:3.0", ...lines, "END:VCARD"].join("\r\n");
   const areaOf = (city) => areaFromAddress(areasOf(BUS), city);
@@ -490,4 +490,15 @@ test("an invitation reaches the shared folder, and is accepted through its link 
   assert.equal(asked.length, 2);
   await assert.rejects(joinInvited(async () => reply({}, 404), "t", invite), /email that was invited/);
   await assert.rejects(inviteTo(async () => reply({}, 400), "t", folder, "x"), /could not invite/);
+});
+
+test("a prepared list fills blanks and adds offices without replacing what someone typed", () => {
+  const ann = { id: "a", name: "Dr. Ann Sample", offices: [{ id: "1", address: "1 Test St\nLongwood, FL 32750", phone: "407-555-0101" }, { id: "2", address: "5 Test Ave\nTampa, FL", phone: "" }] };
+  const fix = (x) => fixesFor([{ doctor: "Dr Ann Sample", from: "", ...x }], [ann]);
+  assert.equal(fix({ field: "practice", to: "Sample Heart" }).length, 1, "a practice that was never filled in");
+  const [phone] = fix({ office: "5 Test Avenue\nTampa, FL 33601", field: "phone", to: "813-555-0102" });
+  assert.deepEqual(fixed(ann, phone).offices.map((o) => o.phone), ["407-555-0101", "813-555-0102"]);
+  assert.deepEqual(fix({ office: "1 Test St\nLongwood, FL 32750", field: "phone", to: "x" }), [], "someone typed a number");
+  const add = (address) => newOffices([{ doctor: "Dr Ann Sample", id: "n", address, area: "none", phone: "" }], [ann]).length;
+  assert.deepEqual([add("1 Test Street\nSuite 4\nLongwood, FL 32750"), add("1 Other Rd\nOrlando, FL 32801"), add("9 Test St\nLongwood, FL 32750")], [0, 1, 1]);
 });

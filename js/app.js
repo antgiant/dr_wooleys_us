@@ -7,7 +7,7 @@ import { AT_HOME, atHome, noBus, createCalendarLog, eventFor, icsFor, niceTime, 
 import { createCloud, findInvite } from "./cloud.js";
 import { TOUCH_MS, createEdits } from "./edits.js";
 import { labsToAdd } from "./labs.js";
-import { additionsIn, doctorsIn, fixesFor, newVisits, sameDoctor } from "./contacts.js";
+import { additionsIn, doctorsIn, fixed, fixesFor, newOffices, newVisits, sameDoctor } from "./contacts.js";
 
 const store = createStore(localStorage);
 const cloud = createCloud(store, () => { if (["", "settings"].includes(route()[0])) refresh(); });
@@ -847,15 +847,15 @@ function doctors() {
   ];
 }
 
-let incoming = null; // { doctors, fixes, visits } read from a file, while someone picks which to add
+let incoming = null; // { doctors, fixes, offices, visits } read from a file, while someone picks which to add
 /** Adds doctors from a contacts file, or everything in a prepared list. Nothing is saved until it is picked. */
 function importPage() {
   const problem = h("p", { class: "error", role: "alert" });
   const file = h("input", {
     type: "file", accept: ".vcf,text/vcard,text/x-vcard,.json,application/json", hidden: true, onchange: async () => {
       const text = await file.files[0].text();
-      const read = additionsIn(text) || { doctors: doctorsIn(text, (city) => areaFromAddress(areasOf(bus()), city)), fixes: [], visits: [] };
-      if (!read.doctors.length && !read.visits.length) { problem.textContent = "There is nothing to add in that file."; return; }
+      const read = additionsIn(text) || { doctors: doctorsIn(text, (city) => areaFromAddress(areasOf(bus()), city)), fixes: [], offices: [], visits: [] };
+      if (!Object.values(read).some((list) => list.length)) { problem.textContent = "There is nothing to add in that file."; return; }
       incoming = read;
       render();
     },
@@ -869,10 +869,11 @@ function importPage() {
   const doctorRows = [];
   const visitRows = [];
   const fixRows = [];
+  const officeRows = [];
   const picked = (rows) => rows.filter((r) => r.box.checked);
   const count = () => {
     for (const [who, field] of names) field.required = !!who && picked(visitRows).some((r) => r.v.who === who);
-    const words = [[doctorRows, "Doctor"], [visitRows, "Visit"], [fixRows, "Correction"]].map(([rows, one]) => [picked(rows).length, one]).filter(([n]) => n).map(([n, one]) => `${n} ${one}${n === 1 ? "" : "s"}`);
+    const words = [[doctorRows, "Doctor"], [visitRows, "Visit"], [officeRows, "Office"], [fixRows, "Correction"]].map(([rows, one]) => [picked(rows).length, one]).filter(([n]) => n).map(([n, one]) => `${n} ${one}${n === 1 ? "" : "s"}`);
     for (const b of buttons) { b.textContent = words.length ? `Add ${and(words)}` : "Nothing to Add"; b.disabled = !words.length; }
   };
   const row = (rows, item, title, lines, checked = true, more = null, show = () => {}) => {
@@ -906,13 +907,17 @@ function importPage() {
     const o = d.offices.find((x) => x.area === area) || d.offices[0];
     store.put({ id, kind: "visit", doctorId: d.id, doctorName: titleOf(d), practice: practiceOf(d), specialty: d.specialty, address: o.address, phone: o.phone, date, time, patient: names.get(who).value.trim(), ...(alternate && { alternate }), ...(!atHome(o) && !busCanMake(o.area, { date, time }) && { special: true }) });
   };
+  // A coming visit goes by its office's address, so that address waits until the visit is over.
+  const fixes = fixesFor(incoming.fixes, store.doctors()).filter((fix) => fix.field !== "address" || !store.visits().some((v) => v.doctorId === fix.doctor.id && v.address === fix.from && !isPast(v)));
+  const fixRow = (fix) => row(fixRows, { fix }, titleOf(fix.doctor), [fix.from, fix.from && "changes to", fix.to], !fix.ask);
   const form = h("form", {
     class: "unsaved",
     onsubmit: (e) => {
       e.preventDefault();
       if (!filledIn(form)) return;
       const saved = attempt(() => {
-        for (const { fix } of picked(fixRows)) store.put({ ...store.get(fix.doctor.id), [fix.field]: fix.to });
+        for (const { fix } of picked(fixRows)) store.put(fixed(store.get(fix.doctor.id), fix));
+        for (const { doctor, office } of picked(officeRows)) { const d = store.get(doctor.id); store.put({ ...d, offices: [...d.offices, office] }); }
         for (const { d, specialty } of picked(doctorRows)) addDoctor(d, specialty.value);
         for (const { v } of picked(visitRows)) addVisit(v);
         return true;
@@ -923,7 +928,9 @@ function importPage() {
     buttons[0],
     group("Visits", visits.map((v) => row(visitRows, { v }, `${longDate(v.date)}, ${niceTime(v.time)}`, [v.who && `For ${v.who}`, v.doctor, v.area, v.alternate && "Alternate transportation"]))),
     [...names].map(([who, field]) => h("label", {}, who ? `${who}'s name` : "Who are these visits for?", field)),
-    group("Corrections", fixesFor(incoming.fixes, store.doctors()).map((fix) => row(fixRows, { fix }, titleOf(fix.doctor), [`${fix.from}`, "changes to", fix.to]))),
+    group("Missing details", fixes.filter((fix) => !fix.ask).map(fixRow)),
+    group("More offices", newOffices(incoming.offices, store.doctors()).map((x) => row(officeRows, x, titleOf(x.doctor), [x.office.address, x.office.phone]))),
+    group("Different from your list", fixes.filter((fix) => fix.ask).map(fixRow)),
     group("On the bus schedule", fresh.filter((d) => d.current && near(d)).map(doctorRow)),
     group("Where the bus doesn't go", fresh.filter((d) => d.current && !near(d)).map(doctorRow)),
     past.length > 0 && h("details", {}, h("summary", { class: "back" }, `Noted as Not Current (${past.length})`), past.map(doctorRow)),

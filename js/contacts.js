@@ -73,20 +73,37 @@ export const sameDoctor = (a, b) => nameKey(a) === nameKey(b);
 /**
  * A prepared list: doctors, corrections and visits in one file, to add to what is already in the app.
  * { app, additions: { doctors: [{ id, name, practice, specialty, offices, current }],
- *   fixes: [{ doctor, field, from, to }], visits: [{ id, doctor, area, date, time, who, alternate }] } }, where `doctor` is a name.
+ *   fixes: [{ doctor, office, field, from, to, ask }], offices: [{ doctor, id, address, area, phone }],
+ *   visits: [{ id, doctor, area, date, time, who, alternate }] } }, where `doctor` is a name.
+ * A fix with `office`, an address, is for that office. One with `ask` differs from what someone typed, so it starts unchecked.
  * Returns null for any other file.
  */
 export function additionsIn(text) {
   let data;
   try { data = JSON.parse(text); } catch { return null; }
   if (data?.app !== "doctor-visits" || !data.additions) return null;
-  const { doctors = [], fixes = [], visits = [] } = data.additions;
-  return { doctors, fixes, visits };
+  const { doctors = [], fixes = [], offices = [], visits = [] } = data.additions;
+  return { doctors, fixes, offices, visits };
 }
 /** The corrections that still apply. One is left alone when someone has changed that detail since. */
 export const fixesFor = (fixes, doctors) => fixes.flatMap((fix) => {
   const doctor = doctors.find((d) => sameDoctor(d, { name: fix.doctor }));
-  return doctor && doctor[fix.field] === fix.from ? [{ ...fix, doctor }] : [];
+  const has = fix.office ? doctor?.offices.find((o) => samePlace(o.address, fix.office)) : doctor;
+  return has && (has[fix.field] || "") === fix.from ? [{ ...fix, doctor, ...(fix.office && { officeId: has.id }) }] : [];
+});
+/** A doctor with one correction made. */
+export const fixed = (doctor, { officeId, field, to }) => (officeId
+  ? { ...doctor, offices: doctor.offices.map((o) => (o.id === officeId ? { ...o, [field]: to } : o)) } : { ...doctor, [field]: to });
+/** Two addresses are one place when the street number and ZIP code match, however the rest was typed. */
+const samePlace = (a, b) => {
+  const key = (s) => [s.match(/^\s*(\d+)/m)?.[1], s.match(/\b(\d{5})(-\d{4})?\s*$/)?.[1]];
+  const [[street, zip], [otherStreet, otherZip]] = [key(a), key(b)];
+  return a === b || (!!street && street === otherStreet && (!zip || !otherZip || zip === otherZip));
+};
+/** The offices that a doctor already in the list doesn't have yet. */
+export const newOffices = (offices, doctors) => offices.flatMap(({ doctor: name, ...office }) => {
+  const doctor = doctors.find((d) => sameDoctor(d, { name }));
+  return doctor && !doctor.offices.some((o) => samePlace(o.address, office.address)) ? [{ doctor, office }] : [];
 });
 /** The visits that are not there yet. Two visits to one doctor on one day are taken to be the same visit. */
 export const newVisits = (wanted, visits) => wanted.filter((w) => !visits.some((v) => v.id === w.id || (v.date === w.date && sameDoctor({ name: v.doctorName }, { name: w.doctor }))));
