@@ -14,6 +14,7 @@ const FOLDER_KEY = "dr.folder"; // { driveId, itemId, url, mine }: the folder th
 const PENDING = "dr.pending"; // what to do once a sign-in finishes: { link } to join a folder, {} to start one
 const AUTO = "dr.autoSignIn"; // set for this launch once an automatic sign-in was tried, so a failure cannot loop
 const RETURN = "dr.returnTo";
+const HANDOFF = "dr.signIn"; // the sign-in's own notes, kept while Microsoft's page is open
 const POLL_MS = 60e3;
 const GRAPH = "https://graph.microsoft.com/v1.0";
 const FOLDER = "Doctor Visits";
@@ -104,6 +105,26 @@ export async function syncOnce(store, files) {
 /** Microsoft ends a web app's sign-in after about a day, under several error names. Anything but a connection problem means sign in. */
 export const needsSignIn = (e) => !/network|connect|request_failed|resolution|openid_config|timed?_?out/i.test(`${e?.errorCode || e?.message}`);
 
+/** What to show when a sign-in fails: Microsoft's own reason, so it can be acted on. */
+export function signInProblem(e) {
+  if (!e.errorCode) return e.message;
+  if (/AADSTS9002326/.test(e.message)) return "Sign-in did not finish. In the Microsoft app registration, the address of this app must be listed under Single-page application, not Web.";
+  const reason = `${e.errorMessage || e.message}`.split(/ (?:Trace ID|Correlation ID|Timestamp):| - \[/)[0].trim().slice(0, 300);
+  return `Sign-in did not finish. Reason: ${reason} (${e.errorCode})`;
+}
+
+// An iPhone can forget sessionStorage while the sign-in page is open, and the sign-in cannot be finished without what was in it.
+function keepSignIn() {
+  const kept = Object.entries(sessionStorage).filter(([k]) => k.startsWith("msal.") || k === RETURN);
+  localStorage.setItem(HANDOFF, JSON.stringify(kept));
+}
+function restoreSignIn() {
+  const kept = saved(HANDOFF);
+  localStorage.removeItem(HANDOFF);
+  for (const [k, v] of kept || []) if (sessionStorage.getItem(k) === null) sessionStorage.setItem(k, v);
+  return !!kept;
+}
+
 const loaded = {};
 const loadScript = (src) => (loaded[src] ??= new Promise((ok, fail) => {
   const s = Object.assign(document.createElement("script"), { src, async: true, onload: ok });
@@ -165,7 +186,7 @@ export function createCloud(store, onStatus) {
   };
   const signInRedirect = async (mine, options, returnTo) => {
     sessionStorage.setItem(RETURN, returnTo);
-    await (await msApp()).loginRedirect({ scopes: scopesFor(mine), ...options });
+    await (await msApp()).loginRedirect({ scopes: scopesFor(mine), onRedirectNavigate: keepSignIn, ...options });
   };
   setInterval(() => { if (!document.hidden && folder() && status !== "signin") sync(); }, POLL_MS);
   store.onChange((local) => { if (local && folder()) { clearTimeout(timer); timer = setTimeout(sync, 1500); } });
@@ -179,9 +200,10 @@ export function createCloud(store, onStatus) {
       if (!CONFIG.microsoftClientId || !/[#&](code|error)=/.test(location.hash)) return "";
       let message = "";
       const pending = saved(PENDING);
+      const kept = restoreSignIn();
       try {
         const r = await (await msApp()).handleRedirectPromise();
-        if (!r?.account) throw new Error("Sign-in did not finish. Please try again.");
+        if (!r?.account) throw new Error(`Sign-in did not finish. Please try again. (${kept ? "no answer" : "not started here"})`);
         sessionStorage.removeItem(AUTO);
         if (pending) {
           const f = pending.link ? await joinFolder(net, r.accessToken, pending.link) : await startFolder(net, r.accessToken);
@@ -189,7 +211,7 @@ export function createCloud(store, onStatus) {
         }
       } catch (e) {
         if (!pending) status = "signin";
-        message = e.errorCode ? "Sign-in did not finish. Please try again." : e.message;
+        message = signInProblem(e);
       }
       localStorage.removeItem(PENDING);
       history.replaceState(null, "", sessionStorage.getItem(RETURN) || "#/settings");

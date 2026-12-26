@@ -4,7 +4,7 @@ process.env.TZ = "America/New_York";
 const { DEFAULT_SCHEDULE: BUS, areaFromAddress, areasOf, firstRideDay, holidayOn, readyBy, timesOn, toTime, withNewYear } = await import("../js/schedule.js");
 const { createStore, mergeRecords, exportText, parseExport } = await import("../js/store.js");
 const { createCalendarLog, eventFor, icsFor, removeLink, setLink } = await import("../js/calendar.js");
-const { findLink, joinFolder, needsSignIn, oneDriveFiles, shareId, startFolder, syncOnce } = await import("../js/cloud.js");
+const { findLink, joinFolder, needsSignIn, signInProblem, oneDriveFiles, shareId, startFolder, syncOnce } = await import("../js/cloud.js");
 
 const NOW = new Date(2026, 11, 23, 16, 0); // Wednesday
 const ends = (ymd, area) => { const t = timesOn(BUS, ymd, area, new Date(2026, 10, 1)); return t.length ? [t[0], t.at(-1)] : null; };
@@ -416,4 +416,11 @@ test("a prepared list adds only what is missing and leaves later changes alone",
   assert.equal(newVisits(list.visits, []).length, 1);
   assert.equal(newVisits(list.visits, [{ id: "x", doctorName: "Dr. Ann Sample", date: "2027-01-06", time: "09:30" }]).length, 0);
   assert.equal(newVisits(list.visits, [{ id: "x", doctorName: "Dr. Ann Sample", date: "2027-01-07", time: "10:00" }]).length, 1);
+});
+
+test("a failed sign-in shows Microsoft's reason", () => {
+  assert.equal(signInProblem(new Error("That link is for a file.")), "That link is for a file.");
+  const e = (errorCode, errorMessage) => Object.assign(new Error(`${errorCode}: ${errorMessage}`), { errorCode, errorMessage });
+  assert.equal(signInProblem(e("access_denied", "AADSTS65004: User declined. Trace ID: 1 Timestamp: 2")), "Sign-in did not finish. Reason: AADSTS65004: User declined. (access_denied)");
+  assert.match(signInProblem(e("invalid_request", "AADSTS9002326: Cross-origin")), /Single-page application, not Web/);
 });
