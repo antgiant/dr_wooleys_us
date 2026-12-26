@@ -841,12 +841,12 @@ function doctors() {
   return [
     h("h1", {}, "My doctors"),
     h("a", { class: "btn main", href: "#/doctor/new" }, "Add Doctor"),
+    h("a", { class: "btn", href: "#/import" }, "Add from a File"),
     bySpecialty().map((g) => [h("h2", { class: "group" }, g.name || "Other"),
       h("nav", { class: "card list", "aria-label": g.name || "Other" }, g.doctors.map((d) => h("a", { href: `#/doctors/${d.id}` },
         h("strong", {}, titleOf(d)), practiceOf(d) && h("span", {}, practiceOf(d)))))]),
     !list.length && h("p", { class: "kind" }, "No doctors yet."),
     lab && h("button", { type: "button", onclick: () => { if (attempt(() => store.put(lab))) render(true); } }, "Add Nearby Quest Labs"),
-    h("a", { class: "btn", href: "#/import" }, "Add from a File"),
   ];
 }
 
