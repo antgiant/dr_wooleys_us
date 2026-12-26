@@ -164,7 +164,7 @@ const deskEmail = () => rideEmail(frontDesk().email, coming().map((v) => ({ ...v
  * This app cannot see whether an event was added, an email was sent or a call was answered, so the main page asks. Until
  * the answer is yes, it counts as not done. Kept on the phone, because an iPhone may close the app while Mail is open.
  * question: { kind: "email" | "call" | "calendar", visit, added, told: [{ id, name, told, toldFor }], cancelled: [id], removed }, or null.
- * `visit` is the one to go back to when the answer is no. `added` is the stamp of that visit when it was sent to the
+ * `visit` is the one it is about. `added` is the stamp of that visit when it was sent to the
  * calendar just before; `removed` is a visit this same email took off the calendar.
  */
 const ASKING = "dr.asking";
@@ -207,17 +207,16 @@ function askCard() {
   }
   if (!question) return null;
   const [words, yes, no] = QUESTIONS[question.kind];
-  const toVisit = (id) => { if (id && store.get(id)) go(`#/visit/${id}`); else render(); };
   const saidNo = () => {
     const { kind, visit, added } = question;
     // Without the email there is nothing yet to say that the event was added.
-    if (kind === "email" && added && store.get(visit)) { ask({ kind: "calendar", visit, added, back: true }); render(); return; }
-    ask(null);
-    toVisit(visit);
+    if (kind === "email" && added && store.get(visit)) ask({ kind: "calendar", visit, added });
+    else ask(null);
+    render();
   };
   return h("section", { class: "card current" },
     h("p", { class: "when" }, words),
-    h("button", { class: "main", type: "button", onclick: () => { const { back: toPage, visit } = question; saidYes(question); if (toPage) toVisit(visit); else render(); } }, yes),
+    h("button", { class: "main", type: "button", onclick: () => { saidYes(question); render(); } }, yes),
     h("button", { type: "button", onclick: saidNo }, no));
 }
 /**
@@ -267,9 +266,13 @@ function schedule(v, tellDesk = true) {
   attempt(() => calendar.sent(v));
   if (email) askAboutEmail({ visit: v.id, added: stampOf(v) });
   else askAboutCalendar(v);
-  if (route()[0]) location.replace("#/");
-  else render();
+  toMain();
   location.href = link;
+}
+/** Shows the main page at once. The iPhone may leave for another app before a normal change of page is done, and come back to the old one. */
+function toMain() {
+  history.replaceState(null, "", "#/");
+  render();
 }
 const hasDesk = () => !!(frontDesk().email || frontDesk().phone);
 const NO_DESK = "dr.nodesk"; // the schedule this person chose to use without the front desk's email or phone
@@ -287,7 +290,7 @@ function finishPage(id) {
     h("button", {
       class: "main", type: "button", onclick: () => { attempt(() => { localStorage.setItem(SHORTCUT, SHORTCUT_ADDED); if (askDesk) localStorage.setItem(NO_DESK, bus().id); return true; }); schedule(v, !deskDone(v)); },
     }, `${hasShortcut() ? "Finish" : "I Added It. Finish"} ${askDesk ? "Without the Front Desk" : "Scheduling"}`),
-    h("a", { class: "btn", href: `#/visit/${id}` }, "Not Now"),
+    h("a", { class: "btn", href: "#/" }, "Not Now"),
   ];
 }
 const deskForm = () => saveForm("desk", [emailField(), phoneDeskField(), riderField()], (f) => {
@@ -377,7 +380,7 @@ function cancelVisit(v) {
   const email = frontDesk().email && untoldCancels().some((c) => c.id === v.id) && deskEmail();
   if (email) askAboutEmail({ removed: onCalendar && v.id });
   if (onCalendar) removing = v.id;
-  location.replace("#/");
+  toMain();
   if (onCalendar) location.href = removeLink(CONFIG.shortcutName, v.id, email);
   else if (email) location.href = email;
 }
