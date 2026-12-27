@@ -8,6 +8,7 @@ import { createCloud, findInvite } from "./cloud.js";
 import { TOUCH_MS, createEdits } from "./edits.js";
 import { labsToAdd } from "./labs.js";
 import { additionsIn, doctorsIn, fixed, fixesFor, newOffices, newVisits, sameDoctor } from "./contacts.js";
+import { KNOWN, STATUSES, byPerson, gotRefill, medicinesInOrder, refillDue, refillFrom, runsOut, webAddress } from "./pharmacy.js";
 
 const store = createStore(localStorage);
 const cloud = createCloud(store, () => { if (["", "settings"].includes(route()[0])) refresh(); });
@@ -1121,6 +1122,173 @@ function facilitySection(s) {
   ];
 }
 
+// ---- Pharmacies and medicines ----
+
+const DATED = { ordered: "Ships", shipped: "Arrives" }; // what the date means while a refill is on its way
+/** Where a refill stands: the status someone set, or else when it can be refilled. */
+function refillLine(m) {
+  const when = m.expected && DATED[m.status] && `${DATED[m.status]} ${longDate(m.expected)}`;
+  if (m.status === "ready") return h("p", { class: "ready" }, "Ready to pick up");
+  if (m.status) return [jobLine(true, STATUSES[m.status]), when && h("span", { class: "kind" }, when)];
+  if (refillDue(m)) return h("p", { class: "ready" }, "Time to refill");
+  return refillFrom(m) && h("span", { class: "kind" }, `Refill ${longDate(refillFrom(m))}`);
+}
+const medicineLinks = (list, label) => h("nav", { class: "card list", "aria-label": label }, list.map((m) => h("a", { href: `#/rx/medicine/${m.id}` },
+  h("strong", {}, m.name), store.get(m.pharmacyId) && h("span", {}, store.get(m.pharmacyId).name), refillLine(m))));
+
+const PERSON = "dr.person"; // whose prescriptions this phone shows
+const showPerson = (name) => attempt(() => { localStorage.setItem(PERSON, name.trim().toLowerCase()); return true; });
+/** One person's prescriptions at a time, in order of their next date. */
+function rxPage() {
+  const pharmacies = store.pharmacies();
+  const people = byPerson(store.medicines());
+  const g = people.find((x) => x.person.toLowerCase() === localStorage.getItem(PERSON)) || people[0];
+  return [
+    h("h1", {}, "Prescriptions"),
+    people.length > 1 && h("div", { class: "people", role: "group", "aria-label": "Whose prescriptions" }, people.map((x) => h("button", {
+      type: "button", "aria-pressed": String(x === g), onclick: () => { showPerson(x.person); render(true); },
+    }, x.person))),
+    g && [people.length === 1 && h("h2", { class: "group" }, g.person), medicineLinks(g.medicines, g.person)],
+    pharmacies.length > 0 && h("a", { class: "btn main", href: "#/medicine/new" }, "Add Prescription"),
+    pharmacies.length > 0 && [h("h2", { class: "group" }, "Pharmacies"),
+      h("nav", { class: "card list", "aria-label": "Pharmacies" }, pharmacies.map((p) => h("a", { href: `#/rx/pharmacy/${p.id}` }, h("strong", {}, p.name))))],
+    h("a", { class: `btn ${pharmacies.length ? "" : "main"}`, href: "#/pharmacy/new" }, "Add Pharmacy"),
+  ];
+}
+
+const pharmacyButtons = (p) => [
+  p.website && h("a", { class: "btn main", href: p.website, target: "_blank", rel: "noopener" }, "Open Pharmacy Website"),
+  p.phone && h("a", { class: "btn call", href: telLink(p.phone) }, h("span", {}, "Call Pharmacy"), h("span", { class: "number" }, p.phone)),
+];
+function pharmacyDetails(id) {
+  const p = store.get(id);
+  if (!p) return rxPage();
+  const list = medicinesInOrder(store.medicines().filter((m) => m.pharmacyId === id));
+  return [
+    back("#/rx", "Prescriptions"),
+    h("h1", {}, p.name),
+    h("section", { class: "card" }, p.address && h("p", { class: "address" }, p.address), pharmacyButtons(p),
+      h("a", { class: "btn", href: `#/pharmacy/${id}` }, "Edit")),
+    byPerson(list).map((g) => [h("h2", { class: "group" }, g.person), medicineLinks(g.medicines, g.person)]),
+    h("a", { class: "btn main", href: `#/medicine/new/${id}` }, "Add Prescription"),
+  ];
+}
+
+function medicineDetails(id) {
+  const m = store.get(id);
+  if (!m) return rxPage();
+  const p = store.get(m.pharmacyId);
+  const d = store.get(m.doctorId);
+  const change = (next) => async () => {
+    if (await beingEdited(m)) return render(true);
+    const now = store.get(id);
+    if (now) attempt(() => store.put(next(now)));
+    render(true);
+  };
+  const fact = (label, value) => value && h("p", {}, h("b", {}, label), h("span", { class: "kind" }, value));
+  return [
+    back("#/rx", "Prescriptions"),
+    h("h1", {}, m.name),
+    h("p", { class: "under" }, m.person),
+    h("section", { class: "card" },
+      !m.status && refillLine(m),
+      Object.entries(STATUSES).map(([key, words]) => checkRow("status", (m.status || "") === key, words, change((now) => ({ ...now, status: key, ...(key !== (now.status || "") && { expected: "" }) })))),
+      DATED[m.status] && h("label", {}, `${DATED[m.status]} on`, h("input", {
+        type: "date", value: m.expected || "", onchange: (e) => { const expected = e.target.value; change((now) => ({ ...now, expected }))(); },
+      })),
+      h("button", { class: m.status ? "main" : "", type: "button", onclick: () => askYes("Do you have the refill now?", change((now) => gotRefill(now))) }, "Got the Refill")),
+    h("section", { class: "card" },
+      fact("Prescribed by", d && titleOf(d)),
+      fact("Last filled", m.filled && longDate(m.filled)),
+      fact("Runs out", runsOut(m) && longDate(runsOut(m))),
+      fact("Refills left", Number.isInteger(m.refills) && String(m.refills)),
+      h("a", { class: "btn", href: `#/medicine/${id}` }, "Edit")),
+    p && h("section", { class: "card" }, h("p", { class: "when" }, p.name), pharmacyButtons(p)),
+  ];
+}
+
+/** A pharmacy's or medicine's own editor. `save(form)` returns the record's fields, or nothing when something is wrong. */
+function rxEditor({ record, isNew, leave, title, fields, save, noun, warning = "" }) {
+  const form = h("form", {
+    onsubmit: (e) => {
+      e.preventDefault();
+      if (!filledIn(form)) return;
+      const next = save(form);
+      if (!next || changedSince(isNew ? null : record)) return;
+      const saved = attempt(() => store.put({ ...record, ...next }));
+      if (saved) go(leave(saved.id));
+    },
+  }, fields, h("button", { class: "main" }, `Save ${noun}`));
+  return [
+    isNew ? back("#/rx", "Prescriptions") : back(leave(record.id)),
+    h("h1", {}, title),
+    form,
+    !isNew && h("button", {
+      class: "stop", type: "button",
+      onclick: () => askFirst(`Remove ${record.name}?${warning}`, "Keep It", "Remove", () => { if (attempt(() => { store.remove(record.id); return true; })) go("#/rx"); }),
+    }, `Remove This ${noun}`),
+  ];
+}
+const optional = () => h("small", {}, "You can leave this empty");
+
+function pharmacyPage(id) {
+  const isNew = id === "new";
+  const p = isNew ? { id: newId(), kind: "pharmacy", name: "" } : store.get(id);
+  if (!p) return rxPage();
+  const website = h("input", { name: "website", type: "text", inputmode: "url", autocomplete: "off", autocapitalize: "off", spellcheck: "false", value: p.website || "", oninput: () => website.setCustomValidity("") });
+  return rxEditor({
+    record: p, isNew, noun: "Pharmacy", title: isNew ? "Add Pharmacy" : p.name, leave: (x) => `#/rx/pharmacy/${x}`, warning: " Its prescriptions stay on the list.",
+    fields: [
+      h("label", {}, "Pharmacy name", h("input", { name: "pharmacy", required: true, list: "pharmacies", autocomplete: "off", autocapitalize: "words", value: p.name, oninput: (e) => {
+        const known = KNOWN.find((k) => k.name.toLowerCase() === e.target.value.trim().toLowerCase());
+        const { phone } = e.target.form;
+        if (known) { phone.value ||= known.phone; website.value ||= known.website; }
+      } })),
+      h("datalist", { id: "pharmacies" }, KNOWN.map((k) => h("option", { value: k.name }))),
+      h("label", {}, "Phone", optional(), h("input", { name: "phone", type: "tel", autocomplete: "off", value: p.phone || "" })),
+      h("label", {}, "Website where you sign in", optional(), website),
+      h("label", {}, "Address", optional(), h("textarea", { name: "address", rows: 3, autocomplete: "off", value: p.address || "" })),
+    ],
+    save: (f) => {
+      if (website.value.trim() && !webAddress(website.value)) {
+        website.setCustomValidity("Enter a web address, for example cvs.com.");
+        website.reportValidity();
+        return null;
+      }
+      return { name: f.pharmacy.value.trim(), phone: f.phone.value.trim(), website: webAddress(website.value), address: f.address.value.trim() };
+    },
+  });
+}
+
+function medicinePage(id, pharmacyId) {
+  const isNew = id === "new";
+  const m = isNew ? { id: newId(), kind: "medicine", name: "", person: "", pharmacyId } : store.get(id);
+  if (!m) return rxPage();
+  const pharmacies = store.pharmacies();
+  const select = (name, list, value, none) => h("select", { name }, h("option", { value: "" }, none),
+    list.map((x) => h("option", { value: x.id, selected: x.id === value }, titleOf(x))));
+  const people = [...new Set([...store.medicines().map((x) => x.person), ...store.visits().map((v) => v.patient)].filter(Boolean))].sort();
+  const number = (name, value, max) => h("input", { name, type: "number", inputmode: "numeric", min: name === "days" ? 1 : 0, max, value: value ?? "" });
+  return rxEditor({
+    record: m, isNew, noun: "Prescription", title: isNew ? "Add Prescription" : m.name, leave: (x) => `#/rx/medicine/${x}`,
+    fields: [
+      h("label", {}, "Medicine", h("input", { name: "medicine", required: true, autocomplete: "off", autocapitalize: "words", value: m.name })),
+      h("label", {}, "Who takes it?", h("input", { name: "person", required: true, list: "people", autocomplete: "off", autocapitalize: "words", value: m.person })),
+      h("datalist", { id: "people" }, people.map((x) => h("option", { value: x }))),
+      h("label", {}, "Pharmacy", select("pharmacy", pharmacies, m.pharmacyId || (pharmacies.length === 1 && isNew ? pharmacies[0].id : ""), "Choose the pharmacy")),
+      h("label", {}, "Prescribed by", select("doctor", store.doctors(), m.doctorId, "Choose the doctor")),
+      h("label", {}, "Last filled", h("input", { name: "filled", type: "date", value: m.filled || "" })),
+      h("label", {}, "How many days it lasts", h("small", {}, "For example: 30 or 90"), number("days", m.days, 365)),
+      h("label", {}, "Refills left", optional(), number("refills", m.refills, 99)),
+      h("label", {}, "Can be refilled on", h("small", {}, "If the pharmacy shows a date"), h("input", { name: "refill", type: "date", value: m.refill || "" })),
+    ],
+    save: (f) => showPerson(f.person.value) && ({
+      name: f.medicine.value.trim(), person: f.person.value.trim(), pharmacyId: f.pharmacy.value, doctorId: f.doctor.value, filled: f.filled.value,
+      days: f.days.value ? Number(f.days.value) : null, refills: f.refills.value ? Number(f.refills.value) : null, refill: f.refill.value,
+    }),
+  });
+}
+
 // ---- Settings ----
 
 const CLOUD_STATUS = {
@@ -1365,7 +1533,7 @@ function schedulePage(id, index) {
 function editing([a, b, c, d, e]) {
   const visitId = a === "cancel" || a === "name" ? b : a === "schedule" ? (b === "doctor" ? e : b === "offices" ? d : "") : "";
   const r = visitId ? store.get(visitId)
-    : a === "doctor" && b !== "new" ? store.get(b) : a === "schedules" && b && b !== "new" ? store.schedules().find((s) => s.id === b) : null;
+    : ["doctor", "medicine", "pharmacy"].includes(a) && b !== "new" ? store.get(b) : a === "schedules" && b && b !== "new" ? store.schedules().find((s) => s.id === b) : null;
   return r ? { id: r.id, label: r.kind === "visit" ? `the ${r.doctorName} visit` : titleOf(r) } : null;
 }
 const gateName = (by) => by || "Someone else";
@@ -1483,9 +1651,9 @@ function render(stay = false) {
   if (!target && gate) letGo();
   const page = (target && holdEditor(target)) || (a === "schedule" ? (b === "kind" ? chooseDoctor(c) : b === "doctor" ? chooseTime(c, d, e) : b === "offices" ? chooseOffice(c, d) : specialties())
     : a === "visit" ? visitPage(b) : a === "doctors" ? (b ? doctorDetails(b) : doctors()) : a === "import" ? importPage() : a === "doctor" ? doctorPage(b) : a === "settings" ? settings() : a === "join" ? joinPage(b)
-      : a === "schedules" ? (b ? schedulePage(b, c) : schedules()) : a === "finish" ? finishPage(b) : a === "desk" ? deskPage(b) : a === "cancel" ? cancelPage(b) : a === "name" ? namePage(b) : home());
+      : a === "schedules" ? (b ? schedulePage(b, c) : schedules()) : a === "finish" ? finishPage(b) : a === "rx" ? (b === "medicine" ? medicineDetails(c) : b === "pharmacy" ? pharmacyDetails(c) : rxPage()) : a === "medicine" ? medicinePage(b, c) : a === "pharmacy" ? pharmacyPage(b) : a === "desk" ? deskPage(b) : a === "cancel" ? cancelPage(b) : a === "name" ? namePage(b) : home());
   view.replaceChildren(...page.flat(Infinity).filter(Boolean), ...(a ? [doneButton()] : []));
-  const tab = ["doctors", "doctor", "import"].includes(a) ? "#/doctors" : a === "settings" || a === "join" || a === "schedules" ? "#/settings" : "#/";
+  const tab = ["doctors", "doctor", "import"].includes(a) ? "#/doctors" : ["rx", "medicine", "pharmacy"].includes(a) ? "#/rx" : a === "settings" || a === "join" || a === "schedules" ? "#/settings" : "#/";
   document.querySelectorAll("#tabs a").forEach((el) => (el.getAttribute("href") === tab ? el.setAttribute("aria-current", "page") : el.removeAttribute("aria-current")));
   const backToList = a === "doctors" && !b && (shown[0] === "doctor" || (shown[0] === "doctors" && shown[1]));
   if (!stay) { view.focus({ preventScroll: true }); window.scrollTo(0, backToList ? listAt : 0); }
@@ -1493,7 +1661,7 @@ function render(stay = false) {
 }
 
 /** Redraws without throwing away anything being typed. */
-const refresh = () => { if (!view.querySelector("form.unsaved") && route()[0] !== "doctor" && !(route()[0] === "schedules" && route()[1]) && route()[1] !== "offices" && !view.contains(document.activeElement?.closest("input, select, textarea"))) render(true); };
+const refresh = () => { if (!view.querySelector("form.unsaved") && !["doctor", "medicine", "pharmacy"].includes(route()[0]) && !(route()[0] === "schedules" && route()[1]) && route()[1] !== "offices" && !view.contains(document.activeElement?.closest("input, select, textarea"))) render(true); };
 
 const unsaved = (e) => e.target.closest("form")?.classList.add("unsaved");
 view.addEventListener("input", unsaved);
@@ -1513,7 +1681,7 @@ async function stillEditing() {
 /** True while someone is in the middle of something that leaving the page would lose. */
 function isBusy() {
   const [a, b] = route();
-  return a === "schedule" || a === "doctor" || a === "cancel" || a === "import" || (a === "schedules" && b) || edits.holding() || bar.childElementCount
+  return a === "schedule" || a === "doctor" || a === "medicine" || a === "pharmacy" || a === "cancel" || a === "import" || (a === "schedules" && b) || edits.holding() || bar.childElementCount
     || view.querySelector("dialog, form.unsaved, details[open]") || view.contains(document.activeElement?.closest("input, select, textarea"));
 }
 setInterval(stillEditing, TOUCH_MS);

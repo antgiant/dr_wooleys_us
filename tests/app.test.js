@@ -578,3 +578,22 @@ test("Dr always has its period", async () => {
   store.put({ id: "v", kind: "visit", doctorId: "d", doctorName: "Dr Ann Sample", address: "1 A St", date: "2020-01-01", time: "10:00" });
   assert.deepEqual([store.doctors()[0].name, store.get("v").doctorName], ["Dr. Ann Sample", "Dr. Ann Sample"]);
 });
+
+test("a medicine's refill date comes from its last fill, or from the pharmacy when it gives one", async () => {
+  const { byPerson, gotRefill, refillDue, refillFrom, runsOut, webAddress } = await import("../js/pharmacy.js");
+  const m = { id: "m", name: "Sample", person: "Pat", filled: "2027-03-01", days: 30, refills: 1 };
+  assert.equal(runsOut(m), "2027-03-31"); // the clocks change in between
+  assert.equal(refillFrom(m), "2027-03-24");
+  assert.equal(refillFrom({ ...m, refill: "2027-03-20" }), "2027-03-20");
+  assert.equal(refillFrom({ ...m, days: null }), "");
+  assert.deepEqual([refillDue(m, "2027-03-23"), refillDue(m, "2027-03-24"), refillDue({ ...m, status: "ordered" }, "2027-03-24")], [false, true, false]);
+  const got = gotRefill({ ...m, status: "shipped", expected: "2027-03-28", refill: "2027-03-20" }, "2027-03-27");
+  assert.deepEqual([got.filled, got.status, got.expected, got.refill, got.refills], ["2027-03-27", "", "", "", 0]);
+  assert.equal(gotRefill({ ...m, refills: null }).refills, null);
+  const groups = byPerson([m, { ...m, id: "b", person: "pat ", name: "Ready", status: "ready" }, { ...m, id: "c", person: "Al" }]);
+  assert.deepEqual(groups.map((g) => [g.person, g.medicines.length]), [["Al", 1], ["pat", 2]]);
+  const order = (list) => byPerson(list)[0].medicines.map((x) => x.id);
+  assert.deepEqual(order([{ ...m, id: "none", filled: "" }, { ...m, id: "refill" }, { ...m, id: "ships", status: "ordered", expected: "2027-03-22" }, { ...m, id: "ready", status: "ready" }]), ["ready", "ships", "refill", "none"]);
+  assert.equal(webAddress("cvs.com"), "https://cvs.com/");
+  assert.deepEqual([webAddress("javascript:alert(1)"), webAddress("not one"), webAddress("")], ["", "", ""]);
+});

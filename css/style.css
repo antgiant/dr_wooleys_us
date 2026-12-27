@@ -137,7 +137,11 @@ legend { float: left; width: 100%; font-size: 1.15rem; font-weight: 700; padding
   padding-bottom: env(safe-area-inset-bottom);
 }
 #tabs a { flex: 1; min-height: 3.6rem; display: grid; place-items: center; color: var(--ink); text-decoration: none; font-size: 1.1rem; font-weight: 600; border-top: .25rem solid transparent; }
+#tabs a { min-height: 4rem; font-size: 1.25rem; font-weight: 700; } #tabs .big { font-size: 1.9rem; font-weight: 800; } #tabs svg { width: 2.3rem; height: 2.3rem; }
 #tabs a[aria-current] { color: var(--go); border-top-color: var(--go); }
+
+.people { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: .6rem; }
+.people button { margin: 0; min-height: 3.8rem; font-size: 1.4rem; font-weight: 750; } .people button[aria-pressed="true"] { background: var(--go); color: var(--go-ink); }
 
 .update:not(:target) { display: none; }
 .steps { padding-left: 2.4rem; font-size: 1.15rem; } .steps li { margin: .8rem 0; }

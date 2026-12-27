@@ -1,7 +1,7 @@
 /**
  * Everything the app knows, kept on this device in localStorage.
  *
- * It is one flat map of records: doctors, visits, bus schedules and settings. Each carries the time it last changed, so
+ * It is one flat map of records: doctors, visits, pharmacies, medicines, bus schedules and settings. Each carries the time it last changed, so
  * copies from two devices merge record by record and the newest change wins. A deleted record stays as an
  * empty marker so that an older copy cannot bring it back.
  */
@@ -101,6 +101,8 @@ export function createStore(storage) {
   return {
     doctors: () => list("doctor").map(shown).sort(inOrder),
     visits: () => list("visit").map(shown).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)),
+    pharmacies: () => list("pharmacy").sort((a, b) => a.name.localeCompare(b.name)),
+    medicines: () => list("medicine"),
     get: (id) => (records[id] && !records[id].deleted ? shown(records[id]) : undefined),
     settings: () => ({ rider: "", visitMinutes: 60, ...records.settings }),
     /** Every schedule, the built-in one included until an edited copy replaces it. */
