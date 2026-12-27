@@ -856,7 +856,7 @@ function doctors() {
 
 let incoming = null; // { doctors, fixes, offices, removals, visits } read from a file, while someone picks which to add
 /** Adds doctors from a contacts file, or everything in a prepared list. Nothing is saved until it is picked. */
-function importPage() {
+function importPage(from) {
   const problem = h("p", { class: "error", role: "alert" });
   const file = h("input", {
     type: "file", accept: ".vcf,text/vcard,text/x-vcard,.json,application/json", hidden: true, onchange: async () => {
@@ -867,9 +867,9 @@ function importPage() {
       render();
     },
   });
-  const top = [back("#/doctors", "Doctors"), h("h1", {}, "Add from a file")];
+  const top = [from === "rx" ? back("#/rx", CONFIG.prescriptions ? "Prescriptions" : "Pharmacies") : back("#/doctors", "Doctors"), h("h1", {}, "Add from a file")];
   if (!incoming) {
-    return [...top, h("p", {}, "In Contacts, share the doctors and choose Save to Files. Then pick that file here."),
+    return [...top, from !== "rx" && h("p", {}, "In Contacts, share the doctors and choose Save to Files. Then pick that file here."),
       problem, h("button", { class: "main", type: "button", onclick: () => file.click() }, "Choose the File"), file];
   }
   const buttons = [h("button", { class: "main" }), h("button", { class: "main" })];
@@ -1165,11 +1165,11 @@ const medicineLinks = (list, label) => h("nav", { class: "card list", "aria-labe
 
 const pharmaciesPage = (pharmacies) => [
   h("h1", {}, "Pharmacies"),
+  h("a", { class: "btn main", href: "#/pharmacy/new" }, "Add Pharmacy"),
+  h("a", { class: "btn", href: "#/import/rx" }, "Add from a File"),
   pharmacies.map((p) => h("section", { class: "card" }, h("strong", {}, p.name), p.address && h("p", { class: "address" }, p.address), pharmacyButtons(p),
     h("a", { class: "btn", href: `#/pharmacy/${p.id}`, "aria-label": `Edit ${p.name}` }, "Edit"))),
   !pharmacies.length && h("p", { class: "kind" }, "No pharmacies yet."),
-  h("a", { class: `btn ${pharmacies.length ? "" : "main"}`, href: "#/pharmacy/new" }, "Add Pharmacy"),
-  h("a", { class: "btn", href: "#/import" }, "Add from a File"),
 ];
 const PERSON = "dr.person"; // whose prescriptions this phone shows
 const showPerson = (name) => attempt(() => { localStorage.setItem(PERSON, name.trim().toLowerCase()); return true; });
@@ -1189,7 +1189,7 @@ function rxPage() {
     pharmacies.length > 0 && [h("h2", { class: "group" }, "Pharmacies"),
       h("nav", { class: "card list", "aria-label": "Pharmacies" }, pharmacies.map((p) => h("a", { href: `#/rx/pharmacy/${p.id}` }, h("strong", {}, p.name))))],
     h("a", { class: `btn ${pharmacies.length ? "" : "main"}`, href: "#/pharmacy/new" }, "Add Pharmacy"),
-    h("a", { class: "btn", href: "#/import" }, "Add from a File"),
+    h("a", { class: "btn", href: "#/import/rx" }, "Add from a File"),
   ];
 }
 
@@ -1719,10 +1719,10 @@ function render(stay = false) {
   const target = cloud.folder() ? editing(at) : null;
   if (!target && gate) letGo();
   const page = (target && holdEditor(target)) || (a === "schedule" ? (b === "kind" ? chooseDoctor(c) : b === "doctor" ? chooseTime(c, d, e) : b === "offices" ? chooseOffice(c, d) : specialties())
-    : a === "visit" ? visitPage(b) : a === "doctors" ? (b ? doctorDetails(b) : doctors()) : a === "import" ? importPage() : a === "doctor" ? doctorPage(b) : a === "settings" ? settings() : a === "join" ? joinPage(b)
+    : a === "visit" ? visitPage(b) : a === "doctors" ? (b ? doctorDetails(b) : doctors()) : a === "import" ? importPage(b) : a === "doctor" ? doctorPage(b) : a === "settings" ? settings() : a === "join" ? joinPage(b)
       : a === "schedules" ? (b ? schedulePage(b, c) : schedules()) : a === "finish" ? finishPage(b) : a === "rx" ? (!CONFIG.prescriptions ? rxPage() : b === "medicine" ? medicineDetails(c) : b === "pharmacy" ? pharmacyDetails(c) : rxPage()) : a === "medicine" ? (CONFIG.prescriptions ? medicinePage(b, c) : rxPage()) : a === "pharmacy" ? pharmacyPage(b) : a === "desk" ? deskPage(b) : a === "cancel" ? cancelPage(b) : a === "name" ? namePage(b) : home());
   view.replaceChildren(...page.flat(Infinity).filter(Boolean), ...(a ? [doneButton()] : []));
-  const tab = ["doctors", "doctor", "import"].includes(a) ? "#/doctors" : ["rx", "medicine", "pharmacy"].includes(a) ? "#/rx" : a === "settings" || a === "join" || a === "schedules" ? "#/settings" : "#/";
+  const tab = a === "import" && b === "rx" ? "#/rx" : ["doctors", "doctor", "import"].includes(a) ? "#/doctors" : ["rx", "medicine", "pharmacy"].includes(a) ? "#/rx" : a === "settings" || a === "join" || a === "schedules" ? "#/settings" : "#/";
   document.querySelectorAll("#tabs a").forEach((el) => (el.getAttribute("href") === tab ? el.setAttribute("aria-current", "page") : el.removeAttribute("aria-current")));
   const backToList = a === "doctors" && !b && (shown[0] === "doctor" || (shown[0] === "doctors" && shown[1]));
   if (!stay) { view.focus({ preventScroll: true }); window.scrollTo(0, backToList ? listAt : 0); }
