@@ -86,8 +86,8 @@ export function additionsIn(text) {
   let data;
   try { data = JSON.parse(text); } catch { return null; }
   if (data?.app !== "doctor-visits" || !data.additions) return null;
-  const { doctors = [], fixes = [], offices = [], removals = [], visits = [] } = data.additions;
-  return { doctors, fixes, offices, removals, visits };
+  const { doctors = [], fixes = [], offices = [], removals = [], visits = [], pharmacies = [], lists = [] } = data.additions;
+  return { doctors, fixes, offices, removals, visits, pharmacies, lists };
 }
 /** The corrections that still apply. One is left alone when someone has changed that detail since. */
 export const fixesFor = (fixes, doctors) => fixes.flatMap((fix) => {

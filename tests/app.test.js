@@ -597,3 +597,37 @@ test("a medicine's refill date comes from its last fill, or from the pharmacy wh
   assert.equal(webAddress("cvs.com"), "https://cvs.com/");
   assert.deepEqual([webAddress("javascript:alert(1)"), webAddress("not one"), webAddress("")], ["", "", ""]);
 });
+
+test("a pharmacy's list adds, changes and drops only what is different", async () => {
+  const { listChanges, newPharmacies } = await import("../js/pharmacy.js");
+  const at = [{ id: "p", name: "Sample Pharmacy" }];
+  const m = (id, more) => ({ id, name: id, person: "Pat", pharmacyId: "p", days: 30, refills: null, ...more });
+  const mine = [m("Same"), m("Old", { status: "ordered" }), m("Gone"), m("Other", { person: "Al" }), m("Elsewhere", { pharmacyId: "q" })];
+  const listed = [{ name: "same ", days: 30, refills: null }, { name: "Old", status: "shipped", expected: "2027-01-05" }, { name: "New", days: 90 }];
+  const got = listChanges([{ pharmacy: "sample pharmacy", person: "Pat", medicines: listed }], mine, at);
+  assert.deepEqual(got.adds.map((x) => [x.medicine.name, x.medicine.person]), [["New", "Pat"]]);
+  assert.deepEqual(got.updates.map((x) => [x.medicine.id, x.next]), [["Old", { status: "shipped", expected: "2027-01-05" }]]);
+  assert.deepEqual(got.gone.map((x) => x.id), ["Gone"]);
+  assert.equal(newPharmacies([{ name: "SAMPLE pharmacy" }, { name: "Another" }], at).length, 1);
+});
+
+test("a bottle's label fills in the prescription", async () => {
+  const { readLabel } = await import("../js/label.js");
+  const known = {
+    people: ["Pat Sample", "Al Sample"], pharmacies: [{ id: "w", name: "Walmart Pharmacy, Town" }, { id: "c", name: "CenterWell Pharmacy" }],
+    doctors: [{ id: "d1", name: "Dr. Ann Example, MD" }, { id: "d2", name: "Dr. Bo Sample" }],
+  };
+  const read = (text) => readLabel(text, known, "2026-12-27");
+  assert.deepEqual(read(`WALMART PHARMACY 10-0000 407-555-0100
+RX# 1234567   DATE FILLED 12/20/26
+SAMPLE, PAT
+TAKE ONE TABLET BY MOUTH TWICE DAILY
+EXAMPLIN HCL 500 MG TABLETS
+QTY 60   REFILLS: 3 BY 12/01/27
+PRESCRIBER A. EXAMPLE   DISCARD AFTER 12/20/27`),
+  { name: "Examplin Hcl 500 mg", person: "Pat Sample", pharmacyId: "w", doctorId: "d1", filled: "2026-12-20", days: 30, refills: 3 });
+  assert.deepEqual(read("No refills\nOrig date 01/02/26\n12/01/2026\nTake 1 capsule every other day\nQty: 45"), { filled: "2026-12-01", refills: 0 });
+  assert.deepEqual(read("Take 2 tablets 3 times a day as needed  Qty 60"), {});
+  assert.deepEqual(read("QTY 90 REFILLS 2\nTake 1 capsule at bedtime"), { days: 90, refills: 2 });
+  assert.deepEqual(read("nothing to see"), {});
+});

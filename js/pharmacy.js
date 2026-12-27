@@ -40,6 +40,32 @@ export function byPerson(list) {
   return [...groups.values()].sort((a, b) => a.person.localeCompare(b.person));
 }
 
+const same = (a, b) => [a, b].map((x) => (x || "").trim().replace(/\s+/g, " ").toLowerCase()).reduce((x, y) => x === y);
+/**
+ * What a pharmacy's own list changes here. Each list is everything one person has at one pharmacy:
+ * { pharmacy, person, medicines: [{ name, ... }] }. Only the details it gives are compared, so the rest stays as typed.
+ * Returns { adds: [{ pharmacy, medicine }], updates: [{ medicine, next }], gone: [medicine] }.
+ */
+export function listChanges(lists, medicines, pharmacies) {
+  const out = { adds: [], updates: [], gone: [] };
+  for (const { pharmacy, person, medicines: listed } of lists) {
+    const place = pharmacies.find((p) => same(p.name, pharmacy));
+    const mine = medicines.filter((m) => place && m.pharmacyId === place.id && same(m.person, person));
+    for (const item of listed) {
+      const medicine = mine.find((m) => same(m.name, item.name));
+      if (!medicine) out.adds.push({ pharmacy, medicine: { ...item, person } });
+      else {
+        const next = Object.fromEntries(Object.entries(item).filter(([k, v]) => k !== "name" && (medicine[k] ?? "") !== (v ?? "")));
+        if (Object.keys(next).length) out.updates.push({ medicine, next });
+      }
+    }
+    out.gone.push(...mine.filter((m) => !listed.some((item) => same(item.name, m.name))));
+  }
+  return out;
+}
+/** The pharmacies in a file that aren't here yet. */
+export const newPharmacies = (wanted, pharmacies) => wanted.filter((w) => !pharmacies.some((p) => same(p.name, w.name)));
+
 /** A web address as typed, made into one that opens. "" when it isn't one. */
 export function webAddress(text) {
   const typed = text.trim();

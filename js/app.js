@@ -8,7 +8,8 @@ import { createCloud, findInvite } from "./cloud.js";
 import { TOUCH_MS, createEdits } from "./edits.js";
 import { labsToAdd } from "./labs.js";
 import { additionsIn, doctorsIn, fixed, fixesFor, newOffices, newVisits, sameDoctor } from "./contacts.js";
-import { KNOWN, STATUSES, byPerson, gotRefill, medicinesInOrder, refillDue, refillFrom, runsOut, webAddress } from "./pharmacy.js";
+import { readLabel, wordsIn } from "./label.js";
+import { KNOWN, STATUSES, byPerson, gotRefill, listChanges, medicinesInOrder, newPharmacies, refillDue, refillFrom, runsOut, webAddress } from "./pharmacy.js";
 
 const store = createStore(localStorage);
 const cloud = createCloud(store, () => { if (["", "settings"].includes(route()[0])) refresh(); });
@@ -860,7 +861,7 @@ function importPage() {
   const file = h("input", {
     type: "file", accept: ".vcf,text/vcard,text/x-vcard,.json,application/json", hidden: true, onchange: async () => {
       const text = await file.files[0].text();
-      const read = additionsIn(text) || { doctors: doctorsIn(text, (city) => areaFromAddress(areasOf(bus()), city)), fixes: [], offices: [], removals: [], visits: [] };
+      const read = additionsIn(text) || { doctors: doctorsIn(text, (city) => areaFromAddress(areasOf(bus()), city)), fixes: [], offices: [], removals: [], visits: [], pharmacies: [], lists: [] };
       if (!Object.values(read).some((list) => list.length)) { problem.textContent = "There is nothing to add in that file."; return; }
       incoming = read;
       render();
@@ -877,11 +878,14 @@ function importPage() {
   const fixRows = [];
   const officeRows = [];
   const removalRows = [];
+  const pharmacyRows = [];
+  const rxRows = [];
+  const goneRows = [];
   const picked = (rows) => rows.filter((r) => r.box.checked);
   const count = () => {
     for (const [who, field] of names) field.required = !!who && picked(visitRows).some((r) => r.v.who === who);
-    const words = [[doctorRows, "Doctor"], [visitRows, "Visit"], [officeRows, "Office"], [fixRows, "Correction"], [removalRows, "Removal"]].map(([rows, one]) => [picked(rows).length, one]).filter(([n]) => n).map(([n, one]) => `${n} ${one}${n === 1 ? "" : "s"}`);
-    for (const b of buttons) { b.textContent = words.length ? `${picked(removalRows).length ? "Save" : "Add"} ${and(words)}` : "Nothing to Add"; b.disabled = !words.length; }
+    const words = [[doctorRows, "Doctor"], [visitRows, "Visit"], [officeRows, "Office"], [fixRows, "Correction"], [pharmacyRows, "Pharmacy"], [rxRows, "Prescription"], [[...removalRows, ...goneRows], "Removal"]].map(([rows, one]) => [picked(rows).length, one]).filter(([n]) => n).map(([n, one]) => `${n} ${n === 1 ? one : one === "Pharmacy" ? "Pharmacies" : `${one}s`}`);
+    for (const b of buttons) { b.textContent = words.length ? `${picked([...removalRows, ...goneRows, ...rxRows]).length ? "Save" : "Add"} ${and(words)}` : "Nothing to Add"; b.disabled = !words.length; }
   };
   const row = (rows, item, title, lines, checked = true, more = null, show = () => {}) => {
     const box = h("input", { type: "checkbox", checked, onchange: () => { show(box.checked); count(); } });
@@ -928,6 +932,17 @@ function importPage() {
     }
   };
   const fixRow = (fix) => row(fixRows, { fix }, titleOf(fix.doctor), [{ phone2: "Second phone", others: "Other providers" }[fix.field], fix.from, fix.from && "changes to", fix.to], !fix.ask);
+  // The doctor in a pharmacy's list is a name; here it is the doctor on this list, when there is one.
+  const lists = incoming.lists.map((l) => ({ ...l, medicines: l.medicines.map(({ doctor, ...m }) => {
+    const d = doctor && store.doctors().find((x) => sameDoctor(x, { name: doctor }));
+    return { ...m, ...(d && { doctorId: d.id }) };
+  }) }));
+  const rx = listChanges(lists, store.medicines(), store.pharmacies());
+  const rxLines = (m) => {
+    const status = m.status && STATUSES[m.status];
+    return [m.person, status && [status, m.expected && DATED[m.status] && `${DATED[m.status].toLowerCase()} ${longDate(m.expected)}`].filter(Boolean).join(", "),
+      !status && refillFrom(m) && `Refill ${longDate(refillFrom(m))}`];
+  };
   const form = h("form", {
     class: "unsaved",
     onsubmit: (e) => {
@@ -942,14 +957,26 @@ function importPage() {
         }
         for (const { d, specialty } of picked(doctorRows)) addDoctor(d, specialty.value);
         for (const { v } of picked(visitRows)) addVisit(v);
+        for (const { p } of picked(pharmacyRows)) store.put({ ...p, website: webAddress(p.website || ""), id: newId(), kind: "pharmacy" });
+        for (const { pharmacy, medicine, next } of picked(rxRows)) {
+          if (next) { store.put({ ...store.get(medicine.id), ...next }); continue; }
+          if (newPharmacies([{ name: pharmacy }], store.pharmacies()).length) store.put({ id: newId(), kind: "pharmacy", name: pharmacy });
+          const at = store.pharmacies().find((p) => !newPharmacies([{ name: pharmacy }], [p]).length);
+          store.put({ status: "", ...medicine, id: newId(), kind: "medicine", pharmacyId: at.id });
+        }
+        for (const { m } of picked(goneRows)) store.remove(m.id);
         return true;
       });
-      if (saved) { incoming = null; go(picked(visitRows).length ? "#/" : "#/doctors"); }
+      if (saved) { incoming = null; go(picked(visitRows).length ? "#/" : picked([...pharmacyRows, ...rxRows, ...goneRows]).length ? "#/rx" : "#/doctors"); }
     },
   },
     buttons[0],
     group("Visits", visits.map((v) => row(visitRows, { v }, `${longDate(v.date)}, ${niceTime(v.time)}`, [v.who && `For ${v.who}`, v.doctor, v.area, v.alternate && "Alternate transportation"]))),
     [...names].map(([who, field]) => h("label", {}, who ? `${who}'s name` : "Who are these visits for?", field)),
+    group("Pharmacies", newPharmacies(incoming.pharmacies, store.pharmacies()).map((p) => row(pharmacyRows, { p }, p.name, [p.address, p.phone]))),
+    group("New prescriptions", rx.adds.map((x) => row(rxRows, x, x.medicine.name, [x.pharmacy, ...rxLines(x.medicine)]))),
+    group("Changed prescriptions", rx.updates.map((x) => row(rxRows, x, x.medicine.name, rxLines({ ...x.medicine, ...x.next })))),
+    group("No longer at the pharmacy", rx.gone.map((m) => row(goneRows, { m }, m.name, [m.person]))),
     group("Missing details", fixes.filter((fix) => !fix.ask).map(fixRow)),
     group("More offices", newOffices(incoming.offices, store.doctors()).map((x) => row(officeRows, x, titleOf(x.doctor), [x.office.address, x.office.phone]))),
     group("Take off the list", removals.map(({ d, to, ask, why }) => row(removalRows, { d, to }, titleOf(d), [practiceOf(d), why], !ask))),
@@ -1153,6 +1180,7 @@ function rxPage() {
     pharmacies.length > 0 && [h("h2", { class: "group" }, "Pharmacies"),
       h("nav", { class: "card list", "aria-label": "Pharmacies" }, pharmacies.map((p) => h("a", { href: `#/rx/pharmacy/${p.id}` }, h("strong", {}, p.name))))],
     h("a", { class: `btn ${pharmacies.length ? "" : "main"}`, href: "#/pharmacy/new" }, "Add Pharmacy"),
+    h("a", { class: "btn", href: "#/import" }, "Add from a File"),
   ];
 }
 
@@ -1208,17 +1236,19 @@ function medicineDetails(id) {
 }
 
 /** A pharmacy's or medicine's own editor. `save(form)` returns the record's fields, or nothing when something is wrong. */
-function rxEditor({ record, isNew, leave, title, fields, save, noun, warning = "" }) {
+function rxEditor({ record, isNew, leave, title, fields, save, noun, warning = "", top = null, already = () => null }) {
   const form = h("form", {
     onsubmit: (e) => {
       e.preventDefault();
       if (!filledIn(form)) return;
       const next = save(form);
       if (!next || changedSince(isNew ? null : record)) return;
-      const saved = attempt(() => store.put({ ...record, ...next }));
-      if (saved) go(leave(saved.id));
+      const put = (r, change = next) => { const saved = attempt(() => store.put({ ...r, ...change })); if (saved) go(leave(saved.id)); };
+      const old = isNew && already(next);
+      if (!old) return put(record);
+      askYes(`${old.name} is already on the list. Update it?`, async () => { if (!(await beingEdited(old))) put({ ...store.get(old.id), status: "", expected: "", refill: "" }, Object.fromEntries(Object.entries(next).filter(([, v]) => v !== "" && v !== null))); }, "No, Add Another", () => put(record));
     },
-  }, fields, h("button", { class: "main" }, `Save ${noun}`));
+  }, top, fields, h("button", { class: "main" }, `Save ${noun}`));
   return [
     isNew ? back("#/rx", "Prescriptions") : back(leave(record.id)),
     h("h1", {}, title),
@@ -1260,6 +1290,35 @@ function pharmacyPage(id) {
   });
 }
 
+/** Types what a picture of the bottle says into the form. The other side of the bottle can go in a second picture. */
+function bottleButton(people) {
+  const words = "Take a Picture of the Bottle";
+  const said = h("p", { class: "note", role: "status", hidden: true });
+  const say = (text) => { said.textContent = text; said.hidden = !text; };
+  const button = h("button", { class: "main", type: "button", onclick: () => file.click() }, words);
+  const file = h("input", {
+    type: "file", accept: "image/*", hidden: true, onchange: async () => {
+      if (!file.files[0]) return;
+      const { form } = file;
+      button.disabled = true;
+      button.textContent = "Reading the Label…";
+      say("");
+      try {
+        const got = readLabel(await wordsIn(file.files[0]), { people, pharmacies: store.pharmacies(), doctors: store.doctors() });
+        const fields = { medicine: got.name, person: got.person, pharmacy: got.pharmacyId, doctor: got.doctorId, filled: got.filled, days: got.days, refills: got.refills };
+        const found = Object.entries(fields).filter(([, value]) => value !== undefined);
+        for (const [name, value] of found) form[name].value = value;
+        if (found.length) form.classList.add("unsaved");
+        say(found.length ? "Check each line below. If some are empty, turn the bottle and take another picture." : "The label could not be read. Try again closer, in bright light.");
+      } catch { say("The picture could not be read. Check the internet connection and try again."); }
+      file.value = "";
+      button.disabled = false;
+      button.textContent = words;
+    },
+  });
+  return [button, file, said];
+}
+
 function medicinePage(id, pharmacyId) {
   const isNew = id === "new";
   const m = isNew ? { id: newId(), kind: "medicine", name: "", person: "", pharmacyId } : store.get(id);
@@ -1270,7 +1329,8 @@ function medicinePage(id, pharmacyId) {
   const people = [...new Set([...store.medicines().map((x) => x.person), ...store.visits().map((v) => v.patient)].filter(Boolean))].sort();
   const number = (name, value, max) => h("input", { name, type: "number", inputmode: "numeric", min: name === "days" ? 1 : 0, max, value: value ?? "" });
   return rxEditor({
-    record: m, isNew, noun: "Prescription", title: isNew ? "Add Prescription" : m.name, leave: (x) => `#/rx/medicine/${x}`,
+    record: m, isNew, noun: "Prescription", top: bottleButton(people),
+    already: (next) => { const key = (x) => `${x.name}|${x.person}`.toLowerCase(); return store.medicines().find((x) => key(x) === key(next)); }, title: isNew ? "Add Prescription" : m.name, leave: (x) => `#/rx/medicine/${x}`,
     fields: [
       h("label", {}, "Medicine", h("input", { name: "medicine", required: true, autocomplete: "off", autocapitalize: "words", value: m.name })),
       h("label", {}, "Who takes it?", h("input", { name: "person", required: true, list: "people", autocomplete: "off", autocapitalize: "words", value: m.person })),
