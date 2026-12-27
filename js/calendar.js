@@ -1,4 +1,5 @@
 /** Turns a visit into a calendar event, for the iPhone shortcut or as an .ics file. */
+import { phoneText } from "./phone.js";
 import { toDate, toTime, readyBy } from "./schedule.js";
 
 export const niceTime = (t) => {
@@ -40,7 +41,7 @@ export function eventFor(visit, bus, minutes = 60) {
     end: new Date(visitStart.getTime() + minutes * 60e3),
     alert: new Date(ready.getTime() - 60 * 60e3),
     location: streetOf(visit) || AT_HOME,
-    notes: [front && `Be out front for the bus by ${niceTime(toTime(front))}.`, `Appointment at ${niceTime(visit.time)}.`, visit.specialty, visit.practice, visit.phone && `Office phone: ${visit.phone}`, `Visit code: ${visit.id}`].filter(Boolean).join("\n"),
+    notes: [front && `Be out front for the bus by ${niceTime(toTime(front))}.`, `Appointment at ${niceTime(visit.time)}.`, visit.specialty, visit.practice, visit.phone && `Office phone: ${phoneText(visit.phone)}`, `Visit code: ${visit.id}`].filter(Boolean).join("\n"),
   };
 }
 
@@ -63,7 +64,7 @@ export function rideEmail(to, visits, cancelled = [], rider = "") {
     `${v.patient ? `${v.patient}${was(v.patient, v.was && renamed(v) && v.was.patient)}: ` : ""}${v.doctorName} (${v.specialty})`,
     v.practice,
     `${oneLine(v.address)}${was(oneLine(v.address), v.was && oneLine(v.was.address))}`,
-    v.phone && `Office phone: ${v.phone}`,
+    v.phone && `Office phone: ${phoneText(v.phone)}`,
     v.special && (hasRide(v) ? "Special bus ride, already confirmed." : same(v) ? "This is outside the regular bus schedule." : "This couldn't be scheduled at a different time. Are you able to accommodate it?"),
     v.special && v.was && !v.was.special && "The regular ride for this visit is no longer needed.",
   ];

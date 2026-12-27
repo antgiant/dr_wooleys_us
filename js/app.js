@@ -8,8 +8,9 @@ import { createCloud, findInvite } from "./cloud.js";
 import { TOUCH_MS, createEdits } from "./edits.js";
 import { labsToAdd } from "./labs.js";
 import { additionsIn, doctorsIn, fixed, fixesFor, newOffices, newVisits, sameDoctor } from "./contacts.js";
+import { phoneText, samePhone, telLink } from "./phone.js";
 import { readLabel, wordsIn } from "./label.js";
-import { KNOWN, STATUSES, byPerson, gotRefill, listChanges, medicinesInOrder, newPharmacies, refillDue, refillFrom, runsOut, webAddress } from "./pharmacy.js";
+import { KNOWN, STATUSES, byPerson, gotRefill, listChanges, medicinesInOrder, newPharmacies, pharmacyFills, refillDue, refillFrom, runsOut, webAddress } from "./pharmacy.js";
 
 const store = createStore(localStorage);
 const cloud = createCloud(store, () => { if (["", "settings"].includes(route()[0])) refresh(); });
@@ -69,10 +70,9 @@ const longDate = (ymd) => toDate(ymd).toLocaleDateString("en-US", {
   weekday: "long", month: "long", day: "numeric", year: Math.abs(toDate(ymd) - Date.now()) > 300 * 864e5 ? "numeric" : undefined,
 });
 const shortDate = (ymd) => toDate(ymd).toLocaleDateString("en-US", { month: "long", day: "numeric" });
-const telLink = (phone) => `tel:${phone.replace(/[^\d+,;#*]/g, "")}`;
 const callButton = (phone, label, cls = "") => phone && h("a", { class: `btn ${cls}`, href: telLink(phone) }, label);
 /** An office's numbers, the main one first. `phone2` is optional, and the calendar only ever uses the main one. */
-const phonesOf = (o) => [...new Set([o.phone, o.phone2].filter(Boolean))];
+const phonesOf = (o) => [o.phone, !samePhone(o.phone, o.phone2) && o.phone2].filter(Boolean).map(phoneText);
 const back = (href, text = "Back") => h("a", { class: "back", href }, `‹ ${text}`);
 const and = (list) => new Intl.ListFormat("en", { type: "conjunction" }).format(list);
 /**
@@ -240,7 +240,7 @@ function deskButton({ again = false, call, next = "", line }) {
   return button(`#/desk/${next}`, "Contact Front Desk");
 }
 const visitDeskButton = (v, again, line) => deskButton({ again, line, next: v.id, call: noBus(v) ? { cancelled: [v.id] } : { told: [tellingOf(v)] } });
-const phoneDeskField = () => h("label", {}, `${bus().name} front desk phone`, h("input", { name: "desk", type: "tel", autocomplete: "off", value: frontDesk().phone }));
+const phoneDeskField = () => h("label", {}, `${bus().name} front desk phone`, h("input", { name: "desk", type: "tel", autocomplete: "off", value: phoneText(frontDesk().phone) }));
 const emailField = () => h("label", {}, `${bus().name} front desk email`, h("input", { name: "email", type: "email", autocomplete: "off", value: frontDesk().email }));
 const riderField = () => h("label", {}, "Name and apartment for ride requests", h("input", { name: "rider", autocomplete: "off", autocapitalize: "words", value: store.settings().rider }));
 const saveSettings = (change) => store.put({ ...store.settings(), id: "settings", kind: "settings", ...change });
@@ -759,7 +759,7 @@ function visitPage(id) {
       h("p", { class: "address" }, [v.practice, streetOf(v)].filter(Boolean).join("\n")),
       !past && readyLine(v),
       callButton(v.phone, "Call the Doctor's Office"),
-      office?.phone2 && office.phone2 !== v.phone && callButton(office.phone2, "Call Their Second Number")),
+      office?.phone2 && !samePhone(office.phone2, v.phone) && callButton(office.phone2, "Call Their Second Number")),
     !past && h("section", { class: "card" },
       calendarLine(v, true),
       inCalendar === "old" && h("p", {}, `The ${calendar.changed(v)} changed. Tap to fix your calendar.`),
@@ -931,7 +931,7 @@ function importPage(from) {
       store.put({ ...v, doctorId: to.id, doctorName: titleOf(to), practice: practiceOf(to), specialty: to.specialty });
     }
   };
-  const fixRow = (fix) => row(fixRows, { fix }, titleOf(fix.doctor), [{ phone2: "Second phone", others: "Other providers" }[fix.field], fix.from, fix.from && "changes to", fix.to], !fix.ask);
+  const fixRow = (fix) => row(fixRows, { fix }, titleOf(fix.doctor), [{ phone2: "Second phone", others: "Other providers" }[fix.field], ...[fix.from, fix.from && "changes to", fix.to].map((x) => (/^phone/.test(fix.field) ? phoneText(x) : x))], !fix.ask);
   // The doctor in a pharmacy's list is a name; here it is the doctor on this list, when there is one.
   const lists = (CONFIG.prescriptions ? incoming.lists : []).map((l) => ({ ...l, medicines: l.medicines.map(({ doctor, ...m }) => {
     const d = doctor && store.doctors().find((x) => sameDoctor(x, { name: doctor }));
@@ -957,7 +957,8 @@ function importPage(from) {
         }
         for (const { d, specialty } of picked(doctorRows)) addDoctor(d, specialty.value);
         for (const { v } of picked(visitRows)) addVisit(v);
-        for (const { p } of picked(pharmacyRows)) store.put({ ...p, website: webAddress(p.website || ""), id: newId(), kind: "pharmacy" });
+        for (const { pharmacy, next } of picked(pharmacyRows)) if (next) store.put({ ...store.get(pharmacy.id), ...next });
+        for (const { p } of picked(pharmacyRows)) if (p) store.put({ ...p, website: webAddress(p.website || ""), id: newId(), kind: "pharmacy" });
         for (const { pharmacy, medicine, next } of picked(rxRows)) {
           if (next) { store.put({ ...store.get(medicine.id), ...next }); continue; }
           if (newPharmacies([{ name: pharmacy }], store.pharmacies()).length) store.put({ id: newId(), kind: "pharmacy", name: pharmacy });
@@ -973,12 +974,13 @@ function importPage(from) {
     buttons[0],
     group("Visits", visits.map((v) => row(visitRows, { v }, `${longDate(v.date)}, ${niceTime(v.time)}`, [v.who && `For ${v.who}`, v.doctor, v.area, v.alternate && "Alternate transportation"]))),
     [...names].map(([who, field]) => h("label", {}, who ? `${who}'s name` : "Who are these visits for?", field)),
-    group("Pharmacies", newPharmacies(incoming.pharmacies, store.pharmacies()).map((p) => row(pharmacyRows, { p }, p.name, [p.address, p.phone]))),
+    group("Pharmacies", newPharmacies(incoming.pharmacies, store.pharmacies()).map((p) => row(pharmacyRows, { p }, p.name, [p.address, phoneText(p.phone), p.hours]))),
+    group("Pharmacy details", pharmacyFills(incoming.pharmacies, store.pharmacies()).map((x) => row(pharmacyRows, x, x.pharmacy.name, [x.next.address, phoneText(x.next.phone), x.next.hours, x.next.website && "Website"]))),
     group("New prescriptions", rx.adds.map((x) => row(rxRows, x, x.medicine.name, [x.pharmacy, ...rxLines(x.medicine)]))),
     group("Changed prescriptions", rx.updates.map((x) => row(rxRows, x, x.medicine.name, rxLines({ ...x.medicine, ...x.next })))),
     group("No longer at the pharmacy", rx.gone.map((m) => row(goneRows, { m }, m.name, [m.person]))),
     group("Missing details", fixes.filter((fix) => !fix.ask).map(fixRow)),
-    group("More offices", newOffices(incoming.offices, store.doctors()).map((x) => row(officeRows, x, titleOf(x.doctor), [x.office.address, x.office.phone]))),
+    group("More offices", newOffices(incoming.offices, store.doctors()).map((x) => row(officeRows, x, titleOf(x.doctor), [x.office.address, phoneText(x.office.phone)]))),
     group("Take off the list", removals.map(({ d, to, ask, why }) => row(removalRows, { d, to }, titleOf(d), [practiceOf(d), why], !ask))),
     group("Different from your list", fixes.filter((fix) => fix.ask).map(fixRow)),
     group("On the bus schedule", fresh.filter((d) => d.current && near(d)).map(doctorRow)),
@@ -1051,8 +1053,8 @@ function officeFields(o, n, title = n ? townOf(o) || "Another office" : "Usual o
     h("label", { class: "choose" }, isHome, h("span", { class: "box", "aria-hidden": "true" }, "✓"), "Visits are at home"),
     h("label", {}, "Address", optional, address),
     areaRow,
-    h("label", {}, "Phone", h("input", { name: "phone", type: "tel", required: true, autocomplete: "off", value: o.phone || "" })),
-    h("label", {}, "Second phone", h("small", {}, "You can leave this empty"), h("input", { name: "phone2", type: "tel", autocomplete: "off", value: o.phone2 || "" })),
+    h("label", {}, "Phone", h("input", { name: "phone", type: "tel", required: true, autocomplete: "off", value: phoneText(o.phone) })),
+    h("label", {}, "Second phone", h("small", {}, "You can leave this empty"), h("input", { name: "phone2", type: "tel", autocomplete: "off", value: phoneText(o.phone2) })),
     n > 0 && h("button", {
       type: "button", onclick: () => {
         const first = box.parentElement.firstElementChild;
@@ -1135,7 +1137,7 @@ function facilitySection(s) {
     h("section", { class: "card" },
       store.schedules().length > 1 && checkRow("facility", isCurrent, isCurrent ? "Current facility" : "Use this facility", () => { attempt(() => useSchedule(s.id)); render(true); }),
       saveForm(`desk-${s.id}`, [
-        h("label", {}, "Front desk phone", h("input", { name: "desk", type: "tel", autocomplete: "off", value: desk.phone })),
+        h("label", {}, "Front desk phone", h("input", { name: "desk", type: "tel", autocomplete: "off", value: phoneText(desk.phone) })),
         h("label", {}, "Front desk email", h("input", { name: "email", type: "email", autocomplete: "off", value: desk.email })),
         isCurrent && riderField(),
       ], (f) => {
@@ -1167,7 +1169,7 @@ const pharmaciesPage = (pharmacies) => [
   h("h1", {}, "Pharmacies"),
   h("a", { class: "btn main", href: "#/pharmacy/new" }, "Add Pharmacy"),
   h("a", { class: "btn", href: "#/import/rx" }, "Add from a File"),
-  pharmacies.map((p) => h("section", { class: "card big" }, h("strong", {}, p.name), p.address && h("p", { class: "address" }, p.address), pharmacyButtons(p),
+  pharmacies.map((p) => h("section", { class: "card big" }, h("strong", {}, p.name), p.address && h("p", { class: "address" }, p.address), hoursLines(p), pharmacyButtons(p),
     h("a", { class: "btn", href: `#/pharmacy/${p.id}`, "aria-label": `Edit ${p.name}` }, "Edit"))),
   !pharmacies.length && h("p", { class: "kind" }, "No pharmacies yet."),
 ];
@@ -1193,9 +1195,14 @@ function rxPage() {
   ];
 }
 
+/** "Sunday: 10:00 AM to 6:00 PM" shows the days in bold above the times. */
+const hoursLines = (p) => (p.hours || "").split("\n").filter((line) => line.trim()).map((line) => {
+  const [, days, times] = line.match(/^\s*([^\d:]+):\s*(.+)$/) || [];
+  return h("p", { class: "open-hours" }, days ? [h("b", {}, days), h("br"), times] : line);
+});
 const pharmacyButtons = (p) => [
   p.website && h("a", { class: "btn main", href: p.website, target: "_blank", rel: "noopener", "aria-label": `${p.name} website` }, "Website"),
-  p.phone && h("a", { class: "btn phone", href: telLink(p.phone), "aria-label": `Call ${p.name}, ${p.phone}` }, p.phone),
+  p.phone && h("a", { class: "btn phone", href: telLink(p.phone), "aria-label": `Call ${p.name}, ${phoneText(p.phone)}` }, phoneText(p.phone)),
 ];
 function pharmacyDetails(id) {
   const p = store.get(id);
@@ -1204,7 +1211,7 @@ function pharmacyDetails(id) {
   return [
     back("#/rx", "Prescriptions"),
     h("h1", {}, p.name),
-    h("section", { class: "card" }, p.address && h("p", { class: "address" }, p.address), pharmacyButtons(p),
+    h("section", { class: "card" }, p.address && h("p", { class: "address" }, p.address), hoursLines(p), pharmacyButtons(p),
       h("a", { class: "btn", href: `#/pharmacy/${id}` }, "Edit")),
     byPerson(list).map((g) => [h("h2", { class: "group" }, g.person), medicineLinks(g.medicines, g.person)]),
     h("a", { class: "btn main", href: `#/medicine/new/${id}` }, "Add Prescription"),
@@ -1280,11 +1287,12 @@ function pharmacyPage(id) {
     fields: [
       h("label", {}, "Pharmacy name", h("input", { name: "pharmacy", required: true, list: "pharmacies", autocomplete: "off", autocapitalize: "words", value: p.name, oninput: (e) => {
         const known = KNOWN.find((k) => k.name.toLowerCase() === e.target.value.trim().toLowerCase());
-        const { phone } = e.target.form;
-        if (known) { phone.value ||= known.phone; website.value ||= known.website; }
+        const { phone, hours } = e.target.form;
+        if (known) { phone.value ||= phoneText(known.phone); hours.value ||= known.hours || ""; website.value ||= known.website; }
       } })),
       h("datalist", { id: "pharmacies" }, KNOWN.map((k) => h("option", { value: k.name }))),
-      h("label", {}, "Phone", optional(), h("input", { name: "phone", type: "tel", autocomplete: "off", value: p.phone || "" })),
+      h("label", {}, "Phone", optional(), h("input", { name: "phone", type: "tel", autocomplete: "off", value: phoneText(p.phone) })),
+      h("label", {}, "Hours", h("small", {}, "One line for each set of days. For example: Sunday: 10:00 AM to 6:00 PM"), h("textarea", { name: "hours", rows: 3, autocomplete: "off", value: p.hours || "" })),
       h("label", {}, "Website where you sign in", optional(), website),
       h("label", {}, "Address", optional(), h("textarea", { name: "address", rows: 3, autocomplete: "off", value: p.address || "" })),
     ],
@@ -1294,7 +1302,7 @@ function pharmacyPage(id) {
         website.reportValidity();
         return null;
       }
-      return { name: f.pharmacy.value.trim(), phone: f.phone.value.trim(), website: webAddress(website.value), address: f.address.value.trim() };
+      return { name: f.pharmacy.value.trim(), phone: f.phone.value.trim(), hours: f.hours.value.trim(), website: webAddress(website.value), address: f.address.value.trim() };
     },
   });
 }
@@ -1569,7 +1577,7 @@ function schedulePage(id, index) {
     },
   },
     h("label", {}, "Name of the place", h("input", { name: "place", required: true, autocomplete: "off", value: s.name })),
-    h("label", {}, "Front desk phone", h("input", { name: "desk", type: "tel", autocomplete: "off", value: isNew ? "" : store.frontDesk(s.id).phone })),
+    h("label", {}, "Front desk phone", h("input", { name: "desk", type: "tel", autocomplete: "off", value: isNew ? "" : phoneText(store.frontDesk(s.id).phone) })),
     h("label", {}, "Front desk email", h("input", { name: "email", type: "email", autocomplete: "off", value: isNew ? "" : store.frontDesk(s.id).email })),
     h("label", {}, special ? "First day" : "These hours start on", h("input", { name: "from", type: "date", required: true, value: version.from })),
     special && h("label", {}, "Last day", h("small", {}, "Leave empty if these hours are here to stay"), h("input", { name: "until", type: "date", value: version.until || "" })),
@@ -1618,7 +1626,7 @@ function setWaiting(w) {
   edits.wait(w?.id, localStorage.getItem(PHONE) || "");
 }
 const phoneField = () => h("label", {}, "Your mobile number", h("small", {}, "So the other person can text you when they're done"),
-  h("input", { name: "mobile", type: "tel", autocomplete: "tel", maxlength: 25, value: localStorage.getItem(PHONE) || "" }));
+  h("input", { name: "mobile", type: "tel", autocomplete: "tel", maxlength: 25, value: phoneText(localStorage.getItem(PHONE)) }));
 function savePhone(form) {
   localStorage.setItem(PHONE, form.mobile.value.trim());
   if (waiting) setWaiting(waiting); // passes the new number on
@@ -1732,6 +1740,7 @@ function render(stay = false) {
 /** Redraws without throwing away anything being typed. */
 const refresh = () => { if (!view.querySelector("form.unsaved") && !["doctor", "medicine", "pharmacy"].includes(route()[0]) && !(route()[0] === "schedules" && route()[1]) && route()[1] !== "offices" && !view.contains(document.activeElement?.closest("input, select, textarea"))) render(true); };
 
+view.addEventListener("focusout", (e) => { if (e.target.matches("input[type=tel]")) e.target.value = phoneText(e.target.value); });
 const unsaved = (e) => e.target.closest("form")?.classList.add("unsaved");
 view.addEventListener("input", unsaved);
 view.addEventListener("click", (e) => { if (e.target.closest("form button[type=button]")) unsaved(e); }, true); // adds, moves or removes a part of the form

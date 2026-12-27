@@ -10,7 +10,7 @@ export const STATUSES = { "": "Not ordered yet", ordered: "Ordered", shipped: "S
 
 /** Contact details filled in when one of these names is picked. From each company's own site, December 2026. */
 export const KNOWN = [
-  { name: "CenterWell Pharmacy", phone: "800-379-0092", website: "https://account.centerwellpharmacy.com/" },
+  { name: "CenterWell Pharmacy", phone: "800-379-0092", hours: "Monday to Friday: 8:00 AM to 11:00 PM\nSaturday: 8:00 AM to 6:30 PM", website: "https://account.centerwellpharmacy.com/" },
   { name: "Walmart Pharmacy", phone: "", website: "https://www.walmart.com/pharmacy" }, // each store has its own phone
 ];
 
@@ -65,6 +65,13 @@ export function listChanges(lists, medicines, pharmacies) {
 }
 /** The pharmacies in a file that aren't here yet. */
 export const newPharmacies = (wanted, pharmacies) => wanted.filter((w) => !pharmacies.some((p) => same(p.name, w.name)));
+
+/** Details in a file that a pharmacy already here has left empty: [{ pharmacy, next }]. Nothing typed is replaced. */
+export const pharmacyFills = (wanted, pharmacies) => wanted.flatMap((w) => {
+  const pharmacy = pharmacies.find((p) => same(p.name, w.name));
+  const next = Object.fromEntries(["address", "phone", "hours", "website"].filter((k) => pharmacy && w[k] && !pharmacy[k]).map((k) => [k, w[k]]));
+  return Object.keys(next).length ? [{ pharmacy, next }] : [];
+});
 
 /** A web address as typed, made into one that opens. "" when it isn't one. */
 export function webAddress(text) {

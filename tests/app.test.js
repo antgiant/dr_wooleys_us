@@ -365,19 +365,19 @@ These are all of our coming doctor visits that need a ride, in order of date. Th
 Wednesday, January 6, 2027 at 9:00 AM
 Pat: Dr. A & B (Eyes)
 1 Test St, Longwood, FL
-Office phone: 407-555-0102
+Office phone: (407) 555-0102
 
 *** CHANGED ***
 Monday, January 11, 2027 at 10:15 AM (was Thursday, January 7, 2027 at 9:30 AM)
 Pat: Dr. A & B (Eyes)
 1 Test St, Longwood, FL
-Office phone: 407-555-0102
+Office phone: (407) 555-0102
 
 *** TRANSPORTATION NEEDED ***
 Tuesday, January 12, 2027 at 4:30 PM
 Lee: Dr. A & B (Eyes)
 1 Test St, Longwood, FL
-Office phone: 407-555-0102
+Office phone: (407) 555-0102
 This couldn't be scheduled at a different time. Are you able to accommodate it?
 
 *** CANCELLED ***
@@ -390,7 +390,7 @@ Thursday, January 14, 2027 at 11:00 AM
 Lee: Dr. A & B (Eyes)
 Sample Eye Center
 1 Test St, Longwood, FL
-Office phone: 407-555-0102
+Office phone: (407) 555-0102
 
 Please let me know that the rides are set.
 
@@ -638,4 +638,21 @@ test("pharmacies are always in alphabetical order", () => {
   ["Walmart", "centerwell", "Another", "Zed"].forEach((name, i) => store.put({ id: `p${i}`, kind: "pharmacy", name }));
   store.put({ ...store.get("p3"), name: "Best" });
   assert.deepEqual(store.pharmacies().map((p) => p.name), ["Another", "Best", "centerwell", "Walmart"]);
+});
+
+test("phone numbers show one way, and call the right number", async () => {
+  const { phoneText, samePhone, telLink } = await import("../js/phone.js");
+  for (const typed of ["407-555-0100", "4075550100", "+1 (407) 555-0100", "1.407.555.0100", " 407 555 0100 "]) {
+    assert.deepEqual([phoneText(typed), telLink(typed)], ["(407) 555-0100", "tel:+14075550100"]);
+  }
+  assert.deepEqual([phoneText("407-555-0100 ext 12"), telLink("407-555-0100 ext 12")], ["(407) 555-0100 ext 12", "tel:+14075550100,12"]);
+  assert.deepEqual(["911", "555-0100", "", undefined, "+44 20 7946 0000"].map(phoneText), ["911", "555-0100", "", "", "+44 20 7946 0000"]);
+  assert.equal(telLink("911"), "tel:911");
+  assert.ok(samePhone("407-555-0100", "(407) 555-0100") && !samePhone("407-555-0100", "407-555-0101"));
+});
+test("a file fills in what a pharmacy is missing, and replaces nothing", async () => {
+  const { pharmacyFills } = await import("../js/pharmacy.js");
+  const here = [{ id: "p", name: "Sample Pharmacy", phone: "407-555-0100" }];
+  const got = pharmacyFills([{ name: "sample pharmacy", phone: "407-555-0199", hours: "Sunday: 10 to 6" }, { name: "Other", hours: "x" }], here);
+  assert.deepEqual(got.map((x) => [x.pharmacy.id, x.next]), [["p", { hours: "Sunday: 10 to 6" }]]);
 });

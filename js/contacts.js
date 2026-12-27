@@ -3,6 +3,7 @@
  * specialty, fax number or extension wherever there is room, so this looks for the specialty in every field and leaves
  * numbers out of the practice name. The notes themselves can be private: they are only looked at here, never kept.
  */
+import { samePhone } from "./phone.js";
 const SPECIALTIES = [
   [/hand surg/, "Hand Surgeon"], [/neurosurg|neurological surg/, "Neurosurgeon"], [/cardio/, "Cardiologist"], [/neurolog/, "Neurologist"],
   [/podiat/, "Podiatrist"], [/dentist|dental/, "Dentist"], [/gastro|\bgi\b/, "Gastroenterologist"], [/hemo?atolog|hemolog/, "Hematologist"], [/oncolog/, "Oncologist"],
@@ -93,7 +94,8 @@ export function additionsIn(text) {
 export const fixesFor = (fixes, doctors) => fixes.flatMap((fix) => {
   const doctor = doctors.find((d) => sameDoctor(d, { name: fix.doctor }));
   const has = fix.office ? doctor?.offices.find((o) => samePlace(o.address, fix.office)) : doctor;
-  return has && (has[fix.field] || "") === fix.from ? [{ ...fix, doctor, ...(fix.office && { officeId: has.id }) }] : [];
+  const same = /^phone/.test(fix.field) ? samePhone : (a, b) => a === b;
+  return has && same(has[fix.field] || "", fix.from) ? [{ ...fix, doctor, ...(fix.office && { officeId: has.id }) }] : [];
 });
 /** A doctor with one correction made. */
 export const fixed = (doctor, { officeId, field, to }) => (officeId
