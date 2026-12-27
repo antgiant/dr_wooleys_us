@@ -401,6 +401,8 @@ const fitLine = (v) => {
   return h("p", { class: fits ? "kind" : "kind note" }, fits ? "(Fits the bus schedule)" : "Outside of bus schedule");
 };
 
+/** Opens a text with the address. On the main page only a visit with alternate transportation has it: the bus knows the way. */
+const shareButton = (v) => !atHome(v) && v.address && h("a", { class: "btn", href: addressText(v) }, "Share Address With Ride");
 /** Under a heading with its day, a card leaves the date out. */
 function visitCard(v, underDay = false) {
   return h("section", { class: "card" },
@@ -409,6 +411,7 @@ function visitCard(v, underDay = false) {
       h("p", {}, h("strong", {}, v.doctorName), h("span", { class: "kind" }, v.specialty), v.patient && h("span", { class: "kind who" }, v.patient)),
       !isPast(v) && readyLine(v)),
     !isPast(v) && [calendarLine(v), deskLine(v), alternateLine(v)],
+    !isPast(v) && v.alternate && shareButton(v),
     !isPast(v) && h("a", { class: "btn", href: `#/visit/${v.id}`, "aria-label": `Edit visit with ${v.doctorName}` }, "Edit"),
     isPast(v) && deleteButton(v));
 }
@@ -759,7 +762,7 @@ function visitPage(id) {
     h("div", { class: "card" },
       h("p", { class: "when" }, longDate(v.date), h("br"), niceTime(v.time)),
       h("p", { class: "address" }, [v.practice, streetOf(v)].filter(Boolean).join("\n")),
-      !past && !atHome(v) && v.address && h("a", { class: "btn", href: addressText(v) }, "Text the Address"),
+      !past && shareButton(v),
       !past && readyLine(v),
       numberButton(v.phone, v.doctorName),
       office?.phone2 && !samePhone(office.phone2, v.phone) && numberButton(office.phone2, v.doctorName)),
