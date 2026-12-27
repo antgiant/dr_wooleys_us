@@ -1156,8 +1156,7 @@ function facilitySection(s) {
         saveFrontDesk(s.id, { phone: f.desk.value.trim(), email: f.email.value.trim() });
         if (isCurrent) saveSettings({ rider: f.rider.value.trim() });
       }),
-      h("h3", {}, "Bus schedule"),
-      h("details", {}, h("summary", { class: "back" }, "See Days and Times"),
+      h("details", {}, h("summary", { class: "btn" }, "Bus Schedule"),
         areasOf(s).map((a) => h("p", {}, h("b", {}, a), rideGroups(versionOn(s, toYmd(new Date())), a).map((g) => [h("br"), `${and(g.days.map((d) => `${d}s`))}, ${g.hours}`])))),
       h("a", { class: "btn", href: "#/schedules" }, "Change Bus Schedule")),
   ];
