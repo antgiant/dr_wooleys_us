@@ -567,3 +567,14 @@ test("an office outside the bus areas goes by its town", async () => {
     assert.equal(townOf({ address }), town);
   }
 });
+
+test("Dr always has its period", async () => {
+  const { withPeriod } = await import("../js/store.js");
+  for (const [typed, want] of [["Dr Ann Sample", "Dr. Ann Sample"], ["Dr. Ann Sample", "Dr. Ann Sample"], ["dr ann", "Dr. ann"], ["Dr.Ann", "Dr. Ann"], ["Drew Sample", "Drew Sample"], ["Sample Center", "Sample Center"], ["Dr A\nB, APRN\nDr C", "Dr. A\nB, APRN\nDr. C"], ["", ""], [undefined, ""]]) {
+    assert.equal(withPeriod(typed), want);
+  }
+  const store = createStore(memory());
+  store.put({ id: "d", kind: "doctor", name: "Dr Ann Sample", specialty: "Eyes", offices: [{ id: "o", address: "1 A St" }] });
+  store.put({ id: "v", kind: "visit", doctorId: "d", doctorName: "Dr Ann Sample", address: "1 A St", date: "2020-01-01", time: "10:00" });
+  assert.deepEqual([store.doctors()[0].name, store.get("v").doctorName], ["Dr. Ann Sample", "Dr. Ann Sample"]);
+});

@@ -52,6 +52,8 @@ function rankOf(line) {
   const has = (list) => new RegExp(`\\s(?:${list})(?:-?(?:BC|C))?(?=\\s|$)`).test(name) || new RegExp(`(?:^|\\s)(?:${list})(?:-?(?:BC|C))?(?=\\s|$)`, "i").test(rest.join(" "));
   return has(NURSE) ? 1 : has(DOCTOR) || /^\s*(?:dr|doctor)\s/i.test(name) ? 0 : 2;
 }
+/** "Dr" always gets its period, however it was typed. */
+export const withPeriod = (name) => (name || "").replace(/^(\s*)dr\b\.?\s*(?=\S)/gim, "$1Dr. ");
 /** Other providers, one on each line: doctors, then nurse practitioners and assistants, then the rest, each by last name. */
 export const providersInOrder = (text) => (text || "").split("\n").map((line) => line.trim()).filter(Boolean)
   .sort((a, b) => rankOf(a) - rankOf(b) || filedUnder({ name: a }).localeCompare(filedUnder({ name: b }))).join("\n");
@@ -88,7 +90,12 @@ export function createStore(storage) {
   };
   /** The distances are from the built-in schedule's place, so with another place in use the offices stay as they were added. */
   const sorted = (d) => (d.offices?.length > 2 && (records.settings?.scheduleId || DEFAULT_SCHEDULE.id) === DEFAULT_SCHEDULE.id ? { ...d, offices: officesInOrder(d.offices) } : d);
-  const shown = (r) => (r.kind === "visit" ? upToDate(r, records[r.doctorId]) : r.kind === "doctor" ? sorted(r) : r);
+  const shown = (r) => {
+    if (r.kind === "doctor") return { ...sorted(r), name: withPeriod(r.name), ...(r.others && { others: withPeriod(r.others) }) };
+    if (r.kind !== "visit") return r;
+    const v = upToDate(r, records[r.doctorId]);
+    return { ...v, doctorName: withPeriod(v.doctorName) };
+  };
   const list = (kind) => Object.values(records).filter((r) => r.kind === kind && !r.deleted);
 
   return {
