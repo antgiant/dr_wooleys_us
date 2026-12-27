@@ -933,7 +933,7 @@ function importPage() {
   };
   const fixRow = (fix) => row(fixRows, { fix }, titleOf(fix.doctor), [{ phone2: "Second phone", others: "Other providers" }[fix.field], fix.from, fix.from && "changes to", fix.to], !fix.ask);
   // The doctor in a pharmacy's list is a name; here it is the doctor on this list, when there is one.
-  const lists = incoming.lists.map((l) => ({ ...l, medicines: l.medicines.map(({ doctor, ...m }) => {
+  const lists = (CONFIG.prescriptions ? incoming.lists : []).map((l) => ({ ...l, medicines: l.medicines.map(({ doctor, ...m }) => {
     const d = doctor && store.doctors().find((x) => sameDoctor(x, { name: doctor }));
     return { ...m, ...(d && { doctorId: d.id }) };
   }) }));
@@ -1163,11 +1163,20 @@ function refillLine(m) {
 const medicineLinks = (list, label) => h("nav", { class: "card list", "aria-label": label }, list.map((m) => h("a", { href: `#/rx/medicine/${m.id}` },
   h("strong", {}, m.name), store.get(m.pharmacyId) && h("span", {}, store.get(m.pharmacyId).name), refillLine(m))));
 
+const pharmaciesPage = (pharmacies) => [
+  h("h1", {}, "Pharmacies"),
+  pharmacies.map((p) => h("section", { class: "card" }, h("strong", {}, p.name), p.address && h("p", { class: "address" }, p.address), pharmacyButtons(p),
+    h("a", { class: "btn", href: `#/pharmacy/${p.id}`, "aria-label": `Edit ${p.name}` }, "Edit"))),
+  !pharmacies.length && h("p", { class: "kind" }, "No pharmacies yet."),
+  h("a", { class: `btn ${pharmacies.length ? "" : "main"}`, href: "#/pharmacy/new" }, "Add Pharmacy"),
+  h("a", { class: "btn", href: "#/import" }, "Add from a File"),
+];
 const PERSON = "dr.person"; // whose prescriptions this phone shows
 const showPerson = (name) => attempt(() => { localStorage.setItem(PERSON, name.trim().toLowerCase()); return true; });
 /** One person's prescriptions at a time, in order of their next date. */
 function rxPage() {
   const pharmacies = store.pharmacies();
+  if (!CONFIG.prescriptions) return pharmaciesPage(pharmacies);
   const people = byPerson(store.medicines());
   const g = people.find((x) => x.person.toLowerCase() === localStorage.getItem(PERSON)) || people[0];
   return [
@@ -1250,7 +1259,7 @@ function rxEditor({ record, isNew, leave, title, fields, save, noun, warning = "
     },
   }, top, fields, h("button", { class: "main" }, `Save ${noun}`));
   return [
-    isNew ? back("#/rx", "Prescriptions") : back(leave(record.id)),
+    isNew ? back("#/rx", CONFIG.prescriptions ? "Prescriptions" : "Pharmacies") : back(leave(record.id)),
     h("h1", {}, title),
     form,
     !isNew && h("button", {
@@ -1267,7 +1276,7 @@ function pharmacyPage(id) {
   if (!p) return rxPage();
   const website = h("input", { name: "website", type: "text", inputmode: "url", autocomplete: "off", autocapitalize: "off", spellcheck: "false", value: p.website || "", oninput: () => website.setCustomValidity("") });
   return rxEditor({
-    record: p, isNew, noun: "Pharmacy", title: isNew ? "Add Pharmacy" : p.name, leave: (x) => `#/rx/pharmacy/${x}`, warning: " Its prescriptions stay on the list.",
+    record: p, isNew, noun: "Pharmacy", title: isNew ? "Add Pharmacy" : p.name, leave: (x) => (CONFIG.prescriptions ? `#/rx/pharmacy/${x}` : "#/rx"), warning: CONFIG.prescriptions ? " Its prescriptions stay on the list." : "",
     fields: [
       h("label", {}, "Pharmacy name", h("input", { name: "pharmacy", required: true, list: "pharmacies", autocomplete: "off", autocapitalize: "words", value: p.name, oninput: (e) => {
         const known = KNOWN.find((k) => k.name.toLowerCase() === e.target.value.trim().toLowerCase());
@@ -1711,7 +1720,7 @@ function render(stay = false) {
   if (!target && gate) letGo();
   const page = (target && holdEditor(target)) || (a === "schedule" ? (b === "kind" ? chooseDoctor(c) : b === "doctor" ? chooseTime(c, d, e) : b === "offices" ? chooseOffice(c, d) : specialties())
     : a === "visit" ? visitPage(b) : a === "doctors" ? (b ? doctorDetails(b) : doctors()) : a === "import" ? importPage() : a === "doctor" ? doctorPage(b) : a === "settings" ? settings() : a === "join" ? joinPage(b)
-      : a === "schedules" ? (b ? schedulePage(b, c) : schedules()) : a === "finish" ? finishPage(b) : a === "rx" ? (b === "medicine" ? medicineDetails(c) : b === "pharmacy" ? pharmacyDetails(c) : rxPage()) : a === "medicine" ? medicinePage(b, c) : a === "pharmacy" ? pharmacyPage(b) : a === "desk" ? deskPage(b) : a === "cancel" ? cancelPage(b) : a === "name" ? namePage(b) : home());
+      : a === "schedules" ? (b ? schedulePage(b, c) : schedules()) : a === "finish" ? finishPage(b) : a === "rx" ? (!CONFIG.prescriptions ? rxPage() : b === "medicine" ? medicineDetails(c) : b === "pharmacy" ? pharmacyDetails(c) : rxPage()) : a === "medicine" ? (CONFIG.prescriptions ? medicinePage(b, c) : rxPage()) : a === "pharmacy" ? pharmacyPage(b) : a === "desk" ? deskPage(b) : a === "cancel" ? cancelPage(b) : a === "name" ? namePage(b) : home());
   view.replaceChildren(...page.flat(Infinity).filter(Boolean), ...(a ? [doneButton()] : []));
   const tab = ["doctors", "doctor", "import"].includes(a) ? "#/doctors" : ["rx", "medicine", "pharmacy"].includes(a) ? "#/rx" : a === "settings" || a === "join" || a === "schedules" ? "#/settings" : "#/";
   document.querySelectorAll("#tabs a").forEach((el) => (el.getAttribute("href") === tab ? el.setAttribute("aria-current", "page") : el.removeAttribute("aria-current")));

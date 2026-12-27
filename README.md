@@ -6,7 +6,7 @@ A phone app (PWA) at https://dr.wooleys.us for scheduling doctor visits around a
 2. Tap **New Visit**, choose the specialty, and see the days and times the bus can get to that office. **Other Day or Time** takes any other appointment, and the email then asks the front desk if they are able to accommodate it. When they say yes, tap **Bus ride not confirmed** on the visit. A visit **At Home** can also be at any day and time, and stays out of that email.
 3. Use **Change Office** when a visit is at a different location; the days and times follow the office.
 4. Save the visit, send it to Apple Calendar with one tap, and tell the front desk.
-5. The **Rx** tab keeps pharmacies and medicines: who takes each one, who prescribed it, when it can be refilled, and whether a refill is ordered, shipped or ready. Pharmacies don't let an app read this, so it is typed in, filled in from a picture of the bottle (read on the phone; the picture is not sent or kept), or added from a prepared file; a button opens the pharmacy's own website to check.
+5. The **Rx** tab lists pharmacies: address, phone and a button that opens the pharmacy's website. Prescriptions (typed in, read from a picture of the bottle on the phone itself, or added from a prepared file) are built but switched off: see `prescriptions` in [`js/config.js`](js/config.js).
 
 ## Where the information is kept
 
