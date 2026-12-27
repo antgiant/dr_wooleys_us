@@ -837,6 +837,7 @@ async function makeUsual(id, officeId) {
   if (route()[0] === "doctors") render(true);
 }
 
+let listAt = 0; // how far down the doctors list was when a doctor was opened, so that going back returns there
 function doctors() {
   const list = store.doctors();
   const lab = labsToAdd(bus().id, list);
@@ -845,7 +846,7 @@ function doctors() {
     h("a", { class: "btn main", href: "#/doctor/new" }, "Add Doctor"),
     h("a", { class: "btn", href: "#/import" }, "Add from a File"),
     bySpecialty().map((g) => [h("h2", { class: "group" }, g.name || "Other"),
-      h("nav", { class: "card list", "aria-label": g.name || "Other" }, g.doctors.map((d) => h("a", { href: `#/doctors/${d.id}` },
+      h("nav", { class: "card list", "aria-label": g.name || "Other" }, g.doctors.map((d) => h("a", { href: `#/doctors/${d.id}`, onclick: () => { listAt = scrollY; } },
         h("strong", {}, titleOf(d)), practiceOf(d) && h("span", {}, practiceOf(d)))))]),
     !list.length && h("p", { class: "kind" }, "No doctors yet."),
     lab && h("button", { type: "button", onclick: () => { if (attempt(() => store.put(lab))) render(true); } }, "Add Nearby Quest Labs"),
@@ -1468,6 +1469,8 @@ function askFirst(note, stay, leave, then) {
 }
 const doneButton = () => h("button", { class: "done", type: "button", onclick: done }, "Done");
 
+let shown = []; // the page on screen before this one
+history.scrollRestoration = "manual"; // the app sets the place itself
 function render(stay = false) {
   if (route()[0] === "join" && cloud.folder()) history.replaceState(null, "", "#/"); // the Home Screen app may always open with its invitation
   const at = route();
@@ -1485,7 +1488,9 @@ function render(stay = false) {
   view.replaceChildren(...page.flat(Infinity).filter(Boolean), ...(a ? [doneButton()] : []));
   const tab = ["doctors", "doctor", "import"].includes(a) ? "#/doctors" : a === "settings" || a === "join" || a === "schedules" ? "#/settings" : "#/";
   document.querySelectorAll("#tabs a").forEach((el) => (el.getAttribute("href") === tab ? el.setAttribute("aria-current", "page") : el.removeAttribute("aria-current")));
-  if (!stay) { window.scrollTo(0, 0); view.focus({ preventScroll: true }); }
+  const backToList = a === "doctors" && !b && (shown[0] === "doctor" || (shown[0] === "doctors" && shown[1]));
+  if (!stay) { view.focus({ preventScroll: true }); window.scrollTo(0, backToList ? listAt : 0); }
+  shown = at;
 }
 
 /** Redraws without throwing away anything being typed. */
