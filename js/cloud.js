@@ -14,7 +14,11 @@ import { exportText, parseExport } from "./store.js";
 
 const FOLDER_KEY = "dr.folder"; // { driveId, itemId, url, mine }: the folder this device shares through
 const PENDING = "dr.pending"; // what to do once a sign-in finishes: { link } or { invite } to join a folder, {} to start one
-const AUTO = "dr.autoSignIn"; // set for this launch once an automatic sign-in was tried, so a failure cannot loop
+const AUTO = "dr.autoSignIn"; // when an automatic sign-in was last tried, so a failure cannot loop
+const AUTO_MS = 3600e3;
+const ACCOUNT = "dr.account"; // the address this phone signs in with, so that signing back in needs no typing
+const KEY_COOKIE = "msal.cache.encryption";
+const KEY_KEPT = "dr.signInKey";
 const RETURN = "dr.returnTo";
 const HANDOFF = "dr.signIn"; // the sign-in's own notes, kept while Microsoft's page is open
 const POLL_MS = 60e3;
@@ -169,7 +173,7 @@ function keepSignIn() {
 function restoreSignIn() {
   const kept = saved(HANDOFF);
   localStorage.removeItem(HANDOFF);
-  for (const [k, v] of kept || []) if (sessionStorage.getItem(k) === null) sessionStorage.setItem(k, v);
+  for (const [k, v] of kept || []) sessionStorage.setItem(k, v); // these are the newest: what a phone still has can be from the sign-in before
   return !!kept;
 }
 
@@ -183,6 +187,20 @@ const loadScript = (src) => (loaded[src] ??= new Promise((ok, fail) => {
 /** Your own folder needs less permission than one somebody else shared. */
 const scopesFor = (mine) => [mine ? "Files.ReadWrite" : "Files.ReadWrite.All"];
 const saved = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
+/**
+ * Microsoft's library locks the sign-in it saves with a key in a cookie that ends when the app is closed. An iPhone closes
+ * apps by itself, so each time the sign-in was lost within hours. Keeping the key makes it last as long as Microsoft allows.
+ */
+const keyCookie = () => document.cookie.split("; ").find((c) => c.startsWith(`${KEY_COOKIE}=`))?.slice(KEY_COOKIE.length + 1);
+function restoreKey() {
+  const key = localStorage.getItem(KEY_KEPT);
+  if (key && !keyCookie()) document.cookie = `${KEY_COOKIE}=${key};path=/;SameSite=None;Secure`;
+}
+function keepKey() {
+  const key = keyCookie();
+  if (key) localStorage.setItem(KEY_KEPT, key);
+}
+
 let msal;
 async function msApp() {
   if (!msal) {
@@ -194,7 +212,9 @@ async function msApp() {
       },
       cache: { cacheLocation: "localStorage" },
     });
+    restoreKey();
     await app.initialize();
+    keepKey();
     msal = app;
   }
   return msal;
@@ -206,7 +226,9 @@ async function msToken(mine) {
   try {
     // No hidden iframe: iPhones block it, so it would only add a long wait before the same answer.
     const cacheLookupPolicy = window.msal.CacheLookupPolicy.AccessTokenAndRefreshToken;
-    return (await app.acquireTokenSilent({ scopes: scopesFor(mine), account, cacheLookupPolicy })).accessToken;
+    const { accessToken } = await app.acquireTokenSilent({ scopes: scopesFor(mine), account, cacheLookupPolicy });
+    localStorage.setItem(ACCOUNT, account.username);
+    return accessToken;
   } catch (e) { throw needsSignIn(e) ? authError() : e; }
 }
 
@@ -253,7 +275,7 @@ export function createCloud(store, onStatus) {
       try {
         const r = await (await msApp()).handleRedirectPromise();
         if (!r?.account) throw new Error(`Sign-in did not finish. Please try again. (${kept ? "no answer" : "not started here"})`);
-        sessionStorage.removeItem(AUTO);
+        localStorage.setItem(ACCOUNT, r.account.username);
         if (pending) {
           const f = pending.invite ? await joinInvited(net, r.accessToken, pending.invite) : pending.link ? await joinFolder(net, r.accessToken, pending.link) : await startFolder(net, r.accessToken);
           localStorage.setItem(FOLDER_KEY, JSON.stringify(f));
@@ -267,13 +289,16 @@ export function createCloud(store, onStatus) {
       history.replaceState(null, "", sessionStorage.getItem(RETURN) || "#/settings");
       return message;
     },
-    /** First sync after opening. If the daily sign-in ran out, goes straight back to the same account, once, usually with nothing to type. */
-    async start() {
+    /**
+     * Syncs when the app is opened or returned to. If the daily sign-in ran out, goes straight back to the same account,
+     * usually with nothing to type. `busy` says whether someone is in the middle of something here.
+     */
+    async open(busy) {
       await sync();
-      if (!folder() || status !== "signin" || sessionStorage.getItem(AUTO)) return;
-      const loginHint = (await msApp()).getAllAccounts()[0]?.username;
-      if (!loginHint || /^#\/(doctor\/|schedule)/.test(location.hash)) return; // never leave a page someone is filling in
-      sessionStorage.setItem(AUTO, "1");
+      if (!folder() || status !== "signin" || document.hidden || busy() || Date.now() - (localStorage.getItem(AUTO) || 0) < AUTO_MS) return;
+      const loginHint = localStorage.getItem(ACCOUNT) || (await msApp()).getAllAccounts()[0]?.username;
+      if (!loginHint) return;
+      localStorage.setItem(AUTO, Date.now());
       await signInRedirect(folder().mine, { loginHint }, location.hash || "#/");
     },
     /** Leaves for the sign-in page. With text, joins the folder whose link is in it; without, starts a new list. */
@@ -290,13 +315,17 @@ export function createCloud(store, onStatus) {
       const f = folder();
       return `${location.origin}/${await inviteTo(net, await msToken(f.mine), f, email)}`;
     },
-    signInAgain: () => signInRedirect(folder().mine, { prompt: "select_account" }, "#/settings"),
+    signInAgain() {
+      const loginHint = localStorage.getItem(ACCOUNT);
+      return signInRedirect(folder().mine, loginHint ? { loginHint } : { prompt: "select_account" }, "#/settings");
+    },
     /** Stops sharing on this device. The folder and everything on this device stay. */
     async disconnect() {
       localStorage.removeItem(FOLDER_KEY);
       seen.clear();
       clearTimeout(timer);
       try { await (await msApp()).clearCache(); } catch { /* already gone */ }
+      for (const key of [ACCOUNT, AUTO, KEY_KEPT]) localStorage.removeItem(key);
       set("");
     },
   };

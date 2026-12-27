@@ -1497,18 +1497,24 @@ message = await cloud.finishSignIn();
 addEventListener("hashchange", () => { pastOpen = false; render(); });
 addEventListener("storage", (e) => { if (e.key === "dr.records") { store.reload(); refresh(); } });
 addEventListener("online", () => cloud.sync());
-document.addEventListener("visibilitychange", () => { if (!document.hidden) { cloud.sync(); refresh(); stillEditing(); checkWaiting(); } });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { cloud.open(isBusy); refresh(); stillEditing(); checkWaiting(); } });
 /** Keeps this phone's turn. If the other person took it while this phone was asleep, shows that instead of the editor. */
 async function stillEditing() {
   if (document.hidden || !edits.holding() || (await edits.touch()) || !gate) return;
   gate = null;
   render();
 }
+/** True while someone is in the middle of something that leaving the page would lose. */
+function isBusy() {
+  const [a, b] = route();
+  return a === "schedule" || a === "doctor" || a === "cancel" || a === "import" || (a === "schedules" && b) || edits.holding() || bar.childElementCount
+    || view.querySelector("dialog, form.unsaved, details[open]") || view.contains(document.activeElement?.closest("input, select, textarea"));
+}
 setInterval(stillEditing, TOUCH_MS);
 setInterval(checkWaiting, 10e3);
 store.onChange((local) => { if (!local) refresh(); });
 render();
-cloud.start();
+cloud.open(isBusy);
 navigator.storage?.persist?.();
 
 // ---- New versions ----
@@ -1516,10 +1522,7 @@ navigator.storage?.persist?.();
 let newVersion = false;
 /** Moves to the new version once nobody is in the middle of something here. */
 function updateIfIdle() {
-  const [a, b] = route();
-  const busy = a === "schedule" || a === "doctor" || a === "cancel" || (a === "schedules" && b) || edits.holding() || bar.childElementCount
-    || view.querySelector("form.unsaved, details[open]") || view.contains(document.activeElement?.closest("input, select, textarea"));
-  if (newVersion && !busy) location.reload();
+  if (newVersion && !isBusy()) location.reload();
 }
 if ("serviceWorker" in navigator) {
   const sw = navigator.serviceWorker;

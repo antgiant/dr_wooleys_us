@@ -43,4 +43,4 @@ Then, in the app:
 
 The person who starts the list grants access to their own files (`Files.ReadWrite`). The person who joins must grant `Files.ReadWrite.All`, because Microsoft has no narrower permission for a folder someone else shared. The app only ever opens the `Doctor Visits` folder.
 
-Microsoft ends a web app's sign-in about once a day. The app signs back in when it opens, usually with nothing to type.
+Microsoft ends a web app's sign-in about once a day. The app signs back in when it opens. That needs no typing if the person answered **Yes** to Microsoft's "Stay signed in?".
