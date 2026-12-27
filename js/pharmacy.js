@@ -66,6 +66,30 @@ export function listChanges(lists, medicines, pharmacies) {
 /** The pharmacies in a file that aren't here yet. */
 export const newPharmacies = (wanted, pharmacies) => wanted.filter((w) => !pharmacies.some((p) => same(p.name, w.name)));
 
+const minutes = (time) => {
+  const [, h, m = "0", half] = time.trim().match(/^(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?$/i) || [];
+  return h ? (Number(h) % 12 + (/p/i.test(half) ? 12 : 0)) * 60 + Number(m) : NaN;
+};
+/**
+ * Hours as typed, one line for each set of days, made into [{ days, times: [line, ...] }]. A line "Closed for lunch: 1:30 PM
+ * to 2:00 PM" goes inside every day's own hours, so that nobody reads their day and misses it further down.
+ */
+export function openHours(text) {
+  const lines = (text || "").split("\n").map((l) => l.trim()).filter(Boolean).map((l) => l.match(/^([^\d:]+):\s*(.+)$/)?.slice(1) || ["", l]);
+  const isLunch = ([days]) => /\blunch\b/i.test(days);
+  const lunch = lines.find(isLunch)?.[1];
+  const days = lines.filter((l) => !isLunch(l));
+  if (!lunch || !days.length) return lines.map(([d, times]) => ({ days: d, times: times.split(/\s*,\s*/) }));
+  const [from, until] = lunch.split(/\s+to\s+/i);
+  return days.map(([d, times]) => {
+    const [opens, closes, more] = times.split(/\s+to\s+/i);
+    const inside = !more && minutes(opens) < minutes(from) && minutes(until || "") < minutes(closes || "");
+    if (inside) return { days: d, times: [`${opens} to ${from}`, "Closed for lunch", `${until} to ${closes}`] };
+    const apart = minutes(closes || "") <= minutes(from) || minutes(opens) >= minutes(until || ""); // not open at lunch anyway
+    return { days: d, times: [...times.split(/\s*,\s*/), ...(apart || /closed/i.test(times) ? [] : [`Closed for lunch ${lunch}`])] };
+  });
+}
+
 /** Details in a file that a pharmacy already here has left empty: [{ pharmacy, next }]. Nothing typed is replaced. */
 export const pharmacyFills = (wanted, pharmacies) => wanted.flatMap((w) => {
   const pharmacy = pharmacies.find((p) => same(p.name, w.name));

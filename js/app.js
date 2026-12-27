@@ -10,7 +10,7 @@ import { labsToAdd } from "./labs.js";
 import { additionsIn, doctorsIn, fixed, fixesFor, newOffices, newVisits, sameDoctor } from "./contacts.js";
 import { phoneText, samePhone, telLink } from "./phone.js";
 import { readLabel, wordsIn } from "./label.js";
-import { KNOWN, STATUSES, byPerson, gotRefill, listChanges, medicinesInOrder, newPharmacies, pharmacyFills, refillDue, refillFrom, runsOut, webAddress } from "./pharmacy.js";
+import { KNOWN, STATUSES, byPerson, gotRefill, listChanges, medicinesInOrder, newPharmacies, openHours, pharmacyFills, refillDue, refillFrom, runsOut, webAddress } from "./pharmacy.js";
 
 const store = createStore(localStorage);
 const cloud = createCloud(store, () => { if (["", "settings"].includes(route()[0])) refresh(); });
@@ -1195,11 +1195,8 @@ function rxPage() {
   ];
 }
 
-/** "Sunday: 10:00 AM to 6:00 PM" shows the days in bold above the times. */
-const hoursLines = (p) => (p.hours || "").split("\n").filter((line) => line.trim()).map((line) => {
-  const [, days, times] = line.match(/^\s*([^\d:]+):\s*(.+)$/) || [];
-  return h("p", { class: "open-hours" }, days ? [h("b", {}, days), h("br"), times] : line);
-});
+const hoursLines = (p) => openHours(p.hours).map(({ days, times }) => h("p", { class: "open-hours" }, days && h("b", {}, days),
+  times.map((t) => h("span", { class: /^closed/i.test(t) ? "closed" : null }, t))));
 const pharmacyButtons = (p) => [
   p.website && h("a", { class: "btn main", href: p.website, target: "_blank", rel: "noopener", "aria-label": `${p.name} website` }, "Website"),
   p.phone && h("a", { class: "btn phone", href: telLink(p.phone), "aria-label": `Call ${p.name}, ${phoneText(p.phone)}` }, phoneText(p.phone)),

@@ -4,7 +4,7 @@
  */
 export const CONFIG = {
   /** Shown in Settings. The same number as in sw.js. */
-  version: 94,
+  version: 95,
   microsoftClientId: "fe942ed5-25c3-4ca9-aad8-e5f78f4a632e",
   /** The Rx tab lists only pharmacies until this is true. Then it also has each person's prescriptions. */
   prescriptions: false,

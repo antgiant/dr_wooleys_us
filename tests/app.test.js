@@ -656,3 +656,14 @@ test("a file fills in what a pharmacy is missing, and replaces nothing", async (
   const got = pharmacyFills([{ name: "sample pharmacy", phone: "407-555-0199", hours: "Sunday: 10 to 6" }, { name: "Other", hours: "x" }], here);
   assert.deepEqual(got.map((x) => [x.pharmacy.id, x.next]), [["p", { hours: "Sunday: 10 to 6" }]]);
 });
+
+test("a lunch closing shows inside each day's own hours", async () => {
+  const { openHours } = await import("../js/pharmacy.js");
+  const lunch = "\nClosed for lunch: 1:30 PM to 2:00 PM";
+  assert.deepEqual(openHours(`Monday to Friday: 9:00 AM to 7:00 PM\nSaturday: 9 AM to 12 PM\nSunday: Closed${lunch}`), [
+    { days: "Monday to Friday", times: ["9:00 AM to 1:30 PM", "Closed for lunch", "2:00 PM to 7:00 PM"] },
+    { days: "Saturday", times: ["9 AM to 12 PM"] }, { days: "Sunday", times: ["Closed"] }]);
+  assert.deepEqual(openHours(`Daily: 9 to 5${lunch}`), [{ days: "Daily", times: ["9 to 5", "Closed for lunch 1:30 PM to 2:00 PM"] }]);
+  assert.deepEqual(openHours("Open 24 hours"), [{ days: "", times: ["Open 24 hours"] }]);
+  assert.deepEqual(openHours(""), []);
+});
