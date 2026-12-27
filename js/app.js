@@ -1194,7 +1194,7 @@ function rxPage() {
 }
 
 const pharmacyButtons = (p) => [
-  p.website && h("a", { class: "btn main", href: p.website, target: "_blank", rel: "noopener" }, "Open Pharmacy Website"),
+  p.website && h("a", { class: "btn main", href: p.website, target: "_blank", rel: "noopener", "aria-label": `${p.name} website` }, "Website"),
   p.phone && h("a", { class: "btn call", href: telLink(p.phone) }, h("span", {}, "Call Pharmacy"), h("span", { class: "number" }, p.phone)),
 ];
 function pharmacyDetails(id) {
