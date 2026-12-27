@@ -71,6 +71,8 @@ const longDate = (ymd) => toDate(ymd).toLocaleDateString("en-US", {
 });
 const shortDate = (ymd) => toDate(ymd).toLocaleDateString("en-US", { month: "long", day: "numeric" });
 const callButton = (phone, label, cls = "") => phone && h("a", { class: `btn ${cls}`, href: telLink(phone) }, label);
+/** Shows only the number. Tapping it starts the call. */
+const numberButton = (phone, who) => phone && h("a", { class: "btn phone", href: telLink(phone), "aria-label": `Call ${who}, ${phoneText(phone)}` }, phoneText(phone));
 /** An office's numbers, the main one first. `phone2` is optional, and the calendar only ever uses the main one. */
 const phonesOf = (o) => [o.phone, !samePhone(o.phone, o.phone2) && o.phone2].filter(Boolean).map(phoneText);
 const back = (href, text = "Back") => h("a", { class: "back", href }, `‹ ${text}`);
@@ -758,8 +760,8 @@ function visitPage(id) {
       h("p", { class: "when" }, longDate(v.date), h("br"), niceTime(v.time)),
       h("p", { class: "address" }, [v.practice, streetOf(v)].filter(Boolean).join("\n")),
       !past && readyLine(v),
-      callButton(v.phone, "Call the Doctor's Office"),
-      office?.phone2 && !samePhone(office.phone2, v.phone) && callButton(office.phone2, "Call Their Second Number")),
+      numberButton(v.phone, v.doctorName),
+      office?.phone2 && !samePhone(office.phone2, v.phone) && numberButton(office.phone2, v.doctorName)),
     !past && h("section", { class: "card" },
       calendarLine(v, true),
       inCalendar === "old" && h("p", {}, `The ${calendar.changed(v)} changed. Tap to fix your calendar.`),
@@ -1199,7 +1201,7 @@ const hoursLines = (p) => openHours(p.hours).map(({ days, times }) => h("p", { c
   times.map((t) => h("span", { class: /^closed/i.test(t) ? "closed" : null }, t))));
 const pharmacyButtons = (p) => [
   p.website && h("a", { class: "btn main", href: p.website, target: "_blank", rel: "noopener", "aria-label": `${p.name} website` }, "Website"),
-  p.phone && h("a", { class: "btn phone", href: telLink(p.phone), "aria-label": `Call ${p.name}, ${phoneText(p.phone)}` }, phoneText(p.phone)),
+  numberButton(p.phone, p.name),
 ];
 function pharmacyDetails(id) {
   const p = store.get(id);

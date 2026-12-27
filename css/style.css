@@ -34,7 +34,7 @@ p { margin: .5rem 0; }
 }
 .btn.main, button.main { background: var(--go); color: var(--go-ink); }
 .btn.call { flex-direction: column; line-height: 1.25; } .btn .number { font-weight: 400; }
-.big .btn { min-height: 4.2rem; font-size: 1.6rem; } .big .phone { font-size: min(1.6rem, 7.6vw); white-space: nowrap; }
+.big .btn, .btn.phone { min-height: 4.2rem; font-size: 1.6rem; } .big .phone, .btn.phone { font-size: min(1.6rem, 7.6vw); white-space: nowrap; }
 .btn.stop, button.stop { color: var(--stop); border-color: var(--stop); }
 button.done { min-height: 4.2rem; margin-top: 1.6rem; font-size: 1.5rem; font-weight: 750; color: var(--card); background: var(--ink); border-color: var(--ink); }
 dialog { width: min(26rem, calc(100% - 2rem)); padding: 1.4rem 1.2rem .8rem; color: var(--ink); background: var(--card); border: .25rem solid var(--bus); border-radius: .9rem; }
