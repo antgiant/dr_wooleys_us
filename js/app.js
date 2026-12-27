@@ -1167,7 +1167,7 @@ const pharmaciesPage = (pharmacies) => [
   h("h1", {}, "Pharmacies"),
   h("a", { class: "btn main", href: "#/pharmacy/new" }, "Add Pharmacy"),
   h("a", { class: "btn", href: "#/import/rx" }, "Add from a File"),
-  pharmacies.map((p) => h("section", { class: "card" }, h("strong", {}, p.name), p.address && h("p", { class: "address" }, p.address), pharmacyButtons(p),
+  pharmacies.map((p) => h("section", { class: "card big" }, h("strong", {}, p.name), p.address && h("p", { class: "address" }, p.address), pharmacyButtons(p),
     h("a", { class: "btn", href: `#/pharmacy/${p.id}`, "aria-label": `Edit ${p.name}` }, "Edit"))),
   !pharmacies.length && h("p", { class: "kind" }, "No pharmacies yet."),
 ];
@@ -1195,7 +1195,7 @@ function rxPage() {
 
 const pharmacyButtons = (p) => [
   p.website && h("a", { class: "btn main", href: p.website, target: "_blank", rel: "noopener", "aria-label": `${p.name} website` }, "Website"),
-  p.phone && h("a", { class: "btn call", href: telLink(p.phone) }, h("span", {}, "Call Pharmacy"), h("span", { class: "number" }, p.phone)),
+  p.phone && h("a", { class: "btn phone", href: telLink(p.phone), "aria-label": `Call ${p.name}, ${p.phone}` }, p.phone),
 ];
 function pharmacyDetails(id) {
   const p = store.get(id);
