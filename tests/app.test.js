@@ -631,3 +631,11 @@ PRESCRIBER A. EXAMPLE   DISCARD AFTER 12/20/27`),
   assert.deepEqual(read("QTY 90 REFILLS 2\nTake 1 capsule at bedtime"), { days: 90, refills: 2 });
   assert.deepEqual(read("nothing to see"), {});
 });
+
+test("pharmacies are always in alphabetical order", () => {
+  const kept = {};
+  const store = createStore({ getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; } });
+  ["Walmart", "centerwell", "Another", "Zed"].forEach((name, i) => store.put({ id: `p${i}`, kind: "pharmacy", name }));
+  store.put({ ...store.get("p3"), name: "Best" });
+  assert.deepEqual(store.pharmacies().map((p) => p.name), ["Another", "Best", "centerwell", "Walmart"]);
+});
