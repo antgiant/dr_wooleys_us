@@ -708,6 +708,8 @@ function timesView(area) {
     h("div", { class: "times" }, am.length > 0 && h("h3", {}, "Morning"), am.map(button), pm.length > 0 && h("h3", {}, "Afternoon"), pm.map(button)));
 }
 
+/** Names already used, offered while typing. */
+const peopleList = () => h("datalist", { id: "people" }, [...new Set([...store.visits().map((v) => v.patient), ...store.medicines().map((m) => m.person)].filter(Boolean))].sort().map((x) => h("option", { value: x })));
 /** Who a new visit is for: the last name used, or the name the front desk knows. */
 const usualPatient = () => store.settings().patient ?? store.settings().rider.split(",")[0].trim();
 
@@ -889,8 +891,8 @@ function importPage(from) {
   const goneRows = [];
   const picked = (rows) => rows.filter((r) => r.box.checked);
   const count = () => {
-    for (const [who, field] of names) field.required = !!who && picked(visitRows).some((r) => r.v.who === who);
-    const words = [[doctorRows, "Doctor"], [visitRows, "Visit"], [officeRows, "Office"], [fixRows, "Correction"], [pharmacyRows, "Pharmacy"], [rxRows, "Prescription"], [[...removalRows, ...goneRows], "Removal"]].map(([rows, one]) => [picked(rows).length, one]).filter(([n]) => n).map(([n, one]) => `${n} ${n === 1 ? one : one === "Pharmacy" ? "Pharmacies" : `${one}s`}`);
+    for (const [who, field] of names) field.required = !!who && (picked(visitRows).some((r) => r.v.who === who) || picked(pharmacyRows).some((r) => (r.next || r.p).who?.includes(who)));
+    const words = [[doctorRows, "Doctor"], [visitRows, "Visit"], [officeRows, "Office"], [fixRows, "Correction"], [pharmacyRows.filter((r) => r.p), "Pharmacy"], [pharmacyRows.filter((r) => r.next), "Pharmacy Update"], [rxRows, "Prescription"], [[...removalRows, ...goneRows], "Removal"]].map(([rows, one]) => [picked(rows).length, one]).filter(([n]) => n).map(([n, one]) => `${n} ${n === 1 ? one : one === "Pharmacy" ? "Pharmacies" : `${one}s`}`);
     for (const b of buttons) { b.textContent = words.length ? `${picked([...removalRows, ...goneRows, ...rxRows]).length ? "Save" : "Add"} ${and(words)}` : "Nothing to Add"; b.disabled = !words.length; }
   };
   const row = (rows, item, title, lines, checked = true, more = null, show = () => {}) => {
@@ -913,8 +915,11 @@ function importPage(from) {
   const known = incoming.doctors.length - fresh.length;
   const visits = newVisits(incoming.visits, store.visits()).filter((v) => !isPast(v));
   // A visit in the file may say who it is for, as "Dad". Each of them gets a field for the name.
-  const names = new Map(visits.map((v) => [v.who || "", null]));
-  for (const who of names.keys()) names.set(who, h("input", { autocomplete: "off", autocapitalize: "words", required: !!who, value: who ? "" : usualPatient() }));
+  const pharmacies = newPharmacies(incoming.pharmacies, store.pharmacies());
+  const fills = pharmacyFills(incoming.pharmacies, store.pharmacies());
+  const names = new Map([...visits.map((v) => [v.who || "", null]), ...[...pharmacies, ...fills.map((x) => x.next)].flatMap((p) => (p.who || []).map((who) => [who, null]))]);
+  for (const who of names.keys()) names.set(who, h("input", { autocomplete: "off", autocapitalize: "words", list: "people", required: !!who, value: who ? "" : usualPatient() }));
+  const withPeople = ({ who, ...p }) => ({ ...p, ...(who && { people: and(who.map((w) => names.get(w).value.trim())) }) });
   const addDoctor = (d, specialty = d.specialty) => store.put({
     id: d.id || newId(), kind: "doctor", name: d.name, practice: d.practice, specialty: specialty.trim(), offices: d.offices.map((o) => ({ id: newId(), ...o })),
   });
@@ -963,8 +968,8 @@ function importPage(from) {
         }
         for (const { d, specialty } of picked(doctorRows)) addDoctor(d, specialty.value);
         for (const { v } of picked(visitRows)) addVisit(v);
-        for (const { pharmacy, next } of picked(pharmacyRows)) if (next) store.put({ ...store.get(pharmacy.id), ...next });
-        for (const { p } of picked(pharmacyRows)) if (p) store.put({ ...p, website: webAddress(p.website || ""), id: newId(), kind: "pharmacy" });
+        for (const { pharmacy, next } of picked(pharmacyRows)) if (next) store.put({ ...store.get(pharmacy.id), ...withPeople(next) });
+        for (const { p } of picked(pharmacyRows)) if (p) store.put({ ...withPeople(p), website: webAddress(p.website || ""), id: newId(), kind: "pharmacy" });
         for (const { pharmacy, medicine, next } of picked(rxRows)) {
           if (next) { store.put({ ...store.get(medicine.id), ...next }); continue; }
           if (newPharmacies([{ name: pharmacy }], store.pharmacies()).length) store.put({ id: newId(), kind: "pharmacy", name: pharmacy });
@@ -980,8 +985,9 @@ function importPage(from) {
     buttons[0],
     group("Visits", visits.map((v) => row(visitRows, { v }, `${longDate(v.date)}, ${niceTime(v.time)}`, [v.who && `For ${v.who}`, v.doctor, v.area, v.alternate && "Alternate transportation"]))),
     [...names].map(([who, field]) => h("label", {}, who ? `${who}'s name` : "Who are these visits for?", field)),
-    group("Pharmacies", newPharmacies(incoming.pharmacies, store.pharmacies()).map((p) => row(pharmacyRows, { p }, p.name, [p.address, phoneText(p.phone), p.hours]))),
-    group("Pharmacy details", pharmacyFills(incoming.pharmacies, store.pharmacies()).map((x) => row(pharmacyRows, x, x.pharmacy.name, [x.next.address, phoneText(x.next.phone), x.next.hours, x.next.website && "Website"]))),
+    peopleList(),
+    group("Pharmacies", pharmacies.map((p) => row(pharmacyRows, { p }, p.name, [p.who && `For ${and(p.who)}`, p.address, phoneText(p.phone), p.hours]))),
+    group("Pharmacy details", fills.map((x) => row(pharmacyRows, x, x.pharmacy.name, [x.next.who && `For ${and(x.next.who)}`, x.next.address, phoneText(x.next.phone), x.next.hours, x.next.website && "Website"]))),
     group("New prescriptions", rx.adds.map((x) => row(rxRows, x, x.medicine.name, [x.pharmacy, ...rxLines(x.medicine)]))),
     group("Changed prescriptions", rx.updates.map((x) => row(rxRows, x, x.medicine.name, rxLines({ ...x.medicine, ...x.next })))),
     group("No longer at the pharmacy", rx.gone.map((m) => row(goneRows, { m }, m.name, [m.person]))),
@@ -1175,7 +1181,7 @@ const pharmaciesPage = (pharmacies) => [
   h("h1", {}, "Pharmacies"),
   h("a", { class: "btn main", href: "#/pharmacy/new" }, "Add Pharmacy"),
   h("a", { class: "btn", href: "#/import/rx" }, "Add from a File"),
-  pharmacies.map((p) => h("section", { class: "card big" }, h("strong", {}, p.name), p.address && h("p", { class: "address" }, p.address), hoursLines(p), pharmacyButtons(p),
+  pharmacies.map((p) => h("section", { class: "card big" }, h("strong", {}, p.name), p.people && h("p", { class: "kind who" }, p.people), p.address && h("p", { class: "address" }, p.address), hoursLines(p), pharmacyButtons(p),
     h("a", { class: "btn", href: `#/pharmacy/${p.id}`, "aria-label": `Edit ${p.name}` }, "Edit"))),
   !pharmacies.length && h("p", { class: "kind" }, "No pharmacies yet."),
 ];
@@ -1294,6 +1300,8 @@ function pharmacyPage(id) {
         if (known) { phone.value ||= phoneText(known.phone); hours.value ||= known.hours || ""; website.value ||= known.website; }
       } })),
       h("datalist", { id: "pharmacies" }, KNOWN.map((k) => h("option", { value: k.name }))),
+      h("label", {}, "Who uses it?", optional(), h("input", { name: "people", list: "people", autocomplete: "off", autocapitalize: "words", value: p.people || "" })),
+      peopleList(),
       h("label", {}, "Phone", optional(), h("input", { name: "phone", type: "tel", autocomplete: "off", value: phoneText(p.phone) })),
       h("label", {}, "Hours", h("small", {}, "One line for each set of days. For example: Sunday: 10:00 AM to 6:00 PM"), h("textarea", { name: "hours", rows: 3, autocomplete: "off", value: p.hours || "" })),
       h("label", {}, "Website where you sign in", optional(), website),
@@ -1305,7 +1313,7 @@ function pharmacyPage(id) {
         website.reportValidity();
         return null;
       }
-      return { name: f.pharmacy.value.trim(), phone: f.phone.value.trim(), hours: f.hours.value.trim(), website: webAddress(website.value), address: f.address.value.trim() };
+      return { name: f.pharmacy.value.trim(), people: f.people.value.trim(), phone: f.phone.value.trim(), hours: f.hours.value.trim(), website: webAddress(website.value), address: f.address.value.trim() };
     },
   });
 }

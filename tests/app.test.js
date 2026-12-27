@@ -655,6 +655,8 @@ test("a file fills in what a pharmacy is missing, and replaces nothing", async (
   const here = [{ id: "p", name: "Sample Pharmacy", phone: "407-555-0100" }];
   const got = pharmacyFills([{ name: "sample pharmacy", phone: "407-555-0199", hours: "Sunday: 10 to 6" }, { name: "Other", hours: "x" }], here);
   assert.deepEqual(got.map((x) => [x.pharmacy.id, x.next]), [["p", { hours: "Sunday: 10 to 6" }]]);
+  const who = (people) => pharmacyFills([{ name: "Sample Pharmacy", who: ["Mom", "Dad"] }], [{ ...here[0], people }]).map((x) => x.next);
+  assert.deepEqual([who(""), who("Pat")], [[{ who: ["Mom", "Dad"] }], []]);
 });
 
 test("a lunch closing shows inside each day's own hours", async () => {
