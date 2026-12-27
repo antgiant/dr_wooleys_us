@@ -15,7 +15,7 @@ import { exportText, parseExport } from "./store.js";
 const FOLDER_KEY = "dr.folder"; // { driveId, itemId, url, mine }: the folder this device shares through
 const PENDING = "dr.pending"; // what to do once a sign-in finishes: { link } or { invite } to join a folder, {} to start one
 const AUTO = "dr.autoSignIn"; // when an automatic sign-in was last tried, so a failure cannot loop
-const AUTO_MS = 3600e3;
+const AUTO_MS = 600e3;
 const ACCOUNT = "dr.account"; // the address this phone signs in with, so that signing back in needs no typing
 const KEY_COOKIE = "msal.cache.encryption";
 const KEY_KEPT = "dr.signInKey";
@@ -315,9 +315,9 @@ export function createCloud(store, onStatus) {
       const f = folder();
       return `${location.origin}/${await inviteTo(net, await msToken(f.mine), f, email)}`;
     },
-    signInAgain() {
+    signInAgain(returnTo = "#/settings") {
       const loginHint = localStorage.getItem(ACCOUNT);
-      return signInRedirect(folder().mine, loginHint ? { loginHint } : { prompt: "select_account" }, "#/settings");
+      return signInRedirect(folder().mine, loginHint ? { loginHint } : { prompt: "select_account" }, returnTo);
     },
     /** Stops sharing on this device. The folder and everything on this device stay. */
     async disconnect() {

@@ -473,7 +473,9 @@ function home() {
   const hasDoctors = store.doctors().length > 0;
   return [
     hasDoctors ? h("h1", {}, "Doctor visits") : h("h1", { class: "first" }, h("span", { class: "tag" }, "Step 1"), " Add your doctors"),
-    cloud.folder() && cloud.status() === "signin" && h("a", { class: "card note", href: "#/settings" }, "Sharing is paused. Tap here to sign in again."),
+    cloud.folder() && cloud.status() === "signin" && h("button", {
+      class: "main", type: "button", onclick: async () => { try { await cloud.signInAgain("#/"); } catch (e) { message = e.message; go("#/settings"); } },
+    }, "Sharing Is Paused. Tap to Sign In."),
     askCard(),
     hasDoctors
       ? h("a", { class: "btn main", href: "#/schedule" }, "New Visit")
