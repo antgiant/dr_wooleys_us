@@ -55,10 +55,10 @@ function nameIn(lines) {
   }
   return "";
 }
-const wordsOf = (text) => new Set(text.toLowerCase().split(/[^a-z']+/));
+const wordsOf = (text) => new Set(text.toLowerCase().split(/[^a-z']+/).filter(Boolean));
 /** The one item whose words are all on the label. With two that fit, neither is picked. */
 function onLabel(list, words, wanted) {
-  const found = list.filter((x) => { const need = wanted(x).filter((w) => w.length > 2); return need.length && need.every((w) => words.has(w)); });
+  const found = list.filter((x) => { const need = wanted(x).filter((w) => w.length > 1); return need.length && need.every((w) => words.has(w)); });
   return found.length === 1 ? found[0] : undefined;
 }
 
