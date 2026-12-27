@@ -85,6 +85,12 @@ export function rideEmail(to, visits, cancelled = [], rider = "") {
   return `mailto:${encodeURIComponent(to).replace(/%40/g, "@")}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 
+/** Opens Messages with where and when a visit is, for whoever is driving. The person picks who gets it and taps Send. */
+export const addressText = (v) => `sms:?&body=${encodeURIComponent([
+  `${v.patient ? `${v.patient}'s a` : "A"}ppointment: ${toDate(v.date).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })} at ${niceTime(v.time)}`,
+  v.doctorName, v.practice, streetOf(v),
+].filter(Boolean).join("\n"))}`;
+
 const runShortcut = (name, data) =>
   `shortcuts://run-shortcut?name=${encodeURIComponent(name)}&input=text&text=${encodeURIComponent(JSON.stringify(data))}`;
 

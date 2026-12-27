@@ -667,3 +667,11 @@ test("a lunch closing shows inside each day's own hours", async () => {
   assert.deepEqual(openHours("Open 24 hours"), [{ days: "", times: ["Open 24 hours"] }]);
   assert.deepEqual(openHours(""), []);
 });
+
+test("the text for a driver says who, when and where, and not what the visit is for", async () => {
+  const { addressText } = await import("../js/calendar.js");
+  const body = (v) => decodeURIComponent(addressText(v).replace("sms:?&body=", ""));
+  assert.equal(body({ ...visit, patient: "Pat", practice: "Sample Group" }), "Pat's appointment: Monday, March 15 at 10:15 AM\nDr. O'Neil & Sons\nSample Group\n1 Main St\nLongwood, FL");
+  assert.match(body(visit), /^Appointment: Monday/);
+  assert.doesNotMatch(body(visit), /Heart/);
+});

@@ -3,7 +3,7 @@ import {
   DAY_NAMES, DEFAULT_SCHEDULE, areaFromAddress, areasOf, firstRideDay, fitsBus, holidayOn, readyBy, ridesFor, timesOn, toDate, toTime, toYmd, versionOn,
 } from "./schedule.js";
 import { createStore, exportText, inOrder, newId, parseExport, providersInOrder } from "./store.js";
-import { AT_HOME, atHome, townOf, noBus, createCalendarLog, eventFor, icsFor, niceTime, outFront, removeLink, setLink, streetOf, rideEmail } from "./calendar.js";
+import { AT_HOME, addressText, atHome, townOf, noBus, createCalendarLog, eventFor, icsFor, niceTime, outFront, removeLink, setLink, streetOf, rideEmail } from "./calendar.js";
 import { createCloud, findInvite } from "./cloud.js";
 import { TOUCH_MS, createEdits } from "./edits.js";
 import { labsToAdd } from "./labs.js";
@@ -759,6 +759,7 @@ function visitPage(id) {
     h("div", { class: "card" },
       h("p", { class: "when" }, longDate(v.date), h("br"), niceTime(v.time)),
       h("p", { class: "address" }, [v.practice, streetOf(v)].filter(Boolean).join("\n")),
+      !past && !atHome(v) && v.address && h("a", { class: "btn", href: addressText(v) }, "Text the Address"),
       !past && readyLine(v),
       numberButton(v.phone, v.doctorName),
       office?.phone2 && !samePhone(office.phone2, v.phone) && numberButton(office.phone2, v.doctorName)),
