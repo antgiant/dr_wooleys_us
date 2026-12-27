@@ -3,7 +3,7 @@ import {
   DAY_NAMES, DEFAULT_SCHEDULE, areaFromAddress, areasOf, firstRideDay, fitsBus, holidayOn, readyBy, ridesFor, timesOn, toDate, toTime, toYmd, versionOn,
 } from "./schedule.js";
 import { createStore, exportText, inOrder, newId, parseExport, providersInOrder } from "./store.js";
-import { AT_HOME, atHome, noBus, createCalendarLog, eventFor, icsFor, niceTime, outFront, removeLink, setLink, streetOf, rideEmail } from "./calendar.js";
+import { AT_HOME, atHome, townOf, noBus, createCalendarLog, eventFor, icsFor, niceTime, outFront, removeLink, setLink, streetOf, rideEmail } from "./calendar.js";
 import { createCloud, findInvite } from "./cloud.js";
 import { TOUCH_MS, createEdits } from "./edits.js";
 import { labsToAdd } from "./labs.js";
@@ -567,7 +567,7 @@ function chooseOffice(docId, visitId) {
     back(v ? `#/visit/${v.id}` : officeHref(d, d.offices.find((o) => o.id === current) || d.offices[0])),
     h("h1", {}, `Which ${titleOf(d)} office?`),
     d.offices.map((o, i) => h("button", { type: "button", class: "card office", "aria-pressed": String(o.id === current), onclick: () => choose(o) },
-      h("strong", {}, i ? atHome(o) ? AT_HOME : o.area === "none" ? "Another office" : o.area : "Usual office"),
+      h("strong", {}, i ? atHome(o) ? AT_HOME : o.area === "none" ? townOf(o) || "Another office" : o.area : "Usual office"),
       h("span", { class: "address" }, i ? streetOf(o) : o.address),
       h("span", { class: `choose ${o.id === current ? "ready" : ""}` },
         h("span", { class: "box", "aria-hidden": "true" }, o.id === current ? "✓" : ""), o.id === current ? "Selected office" : "Use this office"),
@@ -998,7 +998,7 @@ function filledIn(form) {
   return !blank;
 }
 
-function officeFields(o, n, title = n ? "Another office" : "Usual office") {
+function officeFields(o, n, title = n ? townOf(o) || "Another office" : "Usual office") {
   if (atHome(o)) return officeFields({ id: o.id, phone: o.phone, phone2: o.phone2, address: streetOf(o), home: true }, n, title);
   const areas = areasOf(bus());
   const gone = o.area && o.area !== "none" && !areas.includes(o.area); // set up under another schedule

@@ -560,3 +560,10 @@ test("the usual office is first and the others go by distance", async () => {
   store.put({ id: "settings", kind: "settings", scheduleId: "another" });
   assert.equal(store.get("d").offices[1].id, "orlando", "the distances are not from another place");
 });
+
+test("an office outside the bus areas goes by its town", async () => {
+  const { townOf } = await import("../js/calendar.js");
+  for (const [address, town] of [["1 A Blvd\nSuite 060\nWinter Garden, FL 34787", "Winter Garden"], ["1 A St, St. Cloud, Florida", "St. Cloud"], ["1 A St\nOcoee FL 34761-1234", "Ocoee"], ["1 A St", ""], ["", ""]]) {
+    assert.equal(townOf({ address }), town);
+  }
+});

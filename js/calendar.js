@@ -9,6 +9,8 @@ export const niceTime = (t) => {
 /** The first line of the address of an office, and of a visit there, when the doctor or nurse comes to the person's own home. */
 export const AT_HOME = "At Home";
 export const atHome = (x) => x.address?.split("\n")[0] === AT_HOME;
+/** The town in an address that ends like "Town, FL 32700", or "". */
+export const townOf = (x) => x.address?.match(/(?:^|[\n,])\s*([A-Za-z][A-Za-z .'-]*?),?\s+(?:FL|Florida)\.?(?:\s+\d{5}(?:-\d{4})?)?\s*$/i)?.[1].trim() || "";
 /** An address without that line. */
 export const streetOf = (x) => (atHome(x) ? x.address.slice(AT_HOME.length).trim() : x.address);
 /**
