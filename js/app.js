@@ -175,8 +175,8 @@ const deskEmail = () => rideEmail(frontDesk().email, coming().map((v) => ({ ...v
 /**
  * This app cannot see whether an email was sent or a call was answered, so the main page asks. Until
  * the answer is yes, it counts as not done. Kept on the phone, because an iPhone may close the app while Mail is open.
- * question: { kind: "email" | "call", visit, told: [{ id, name, told, toldFor }], cancelled: [id], removed }, or null.
- * `visit` is the one it is about; `removed` is a visit this same email took off the calendar.
+ * question: { kind: "email" | "call", visit, told: [{ id, name, told, toldFor }], cancelled: [id] }, or null.
+ * `visit` is the one it is about.
  */
 const ASKING = "dr.asking";
 let question = null;
@@ -194,21 +194,21 @@ function nowOnCalendar(v) {
   attempt(() => { calendar.sent(v); return true; });
   setStep(v, { added: stampOf(v) });
 }
-// Before version 107 the main page also asked about the calendar. A question still open from then is answered here.
+// Before versions 107 and 108 the main page also asked about the calendar. A question still open from then is answered here.
+if (question?.removed) attempt(() => { calendar.forget(question.removed); return true; });
 if (question?.added) {
   const { kind, visit, added } = question;
   attempt(() => { calendar.confirm(visit); return true; });
   if (store.get(visit)) setStep({ id: visit }, { added });
   ask(kind === "calendar" ? null : { ...question, added: undefined });
 }
-function saidYes({ visit, removed, told = [], cancelled = [] }) {
+function saidYes({ visit, told = [], cancelled = [] }) {
   const requested = told.some((t) => store.get(`steps-${t.id}`)?.told !== t.told);
-  if (removed) attempt(() => calendar.forget(removed));
   for (const id of cancelled) attempt(() => { if (store.get(id)) setStep({ id }, { told: "", toldFor: "" }); else store.remove(`steps-${id}`); return true; });
   // A visit cancelled since then is one the front desk now expects, so its cancellation still has to be sent.
   for (const { id, name, ...t } of told) setStep({ id }, { ...t, ...(!store.get(id) && { cancelled: name }) });
   ask(null);
-  confirmed = { calendar: !!removed, desk: true, requested: requested || !cancelled.length, cancelled: cancelled.length > 0, visit };
+  confirmed = { desk: true, requested: requested || !cancelled.length, cancelled: cancelled.length > 0, visit };
 }
 const QUESTIONS = {
   email: ["Did you send the email to the front desk?", "Yes", "Not Yet"],
@@ -449,34 +449,30 @@ function cancelVisit(v) {
   const onCalendar = hasShortcut() && calendar.state(v) !== "none";
   if (!removeVisit(v.id)) return;
   const email = frontDesk().email && untoldCancels().some((c) => c.id === v.id) && deskEmail();
-  if (email) askAboutEmail({ removed: onCalendar && v.id });
-  if (onCalendar) removing = v.id;
+  if (onCalendar) attempt(() => { calendar.forget(v.id); return true; });
+  if (email) askAboutEmail();
+  else if (onCalendar) confirmed = { calendar: true };
   toMain();
   if (onCalendar) location.href = removeLink(CONFIG.shortcutName, v.id, email);
   else if (email) location.href = email;
 }
 
-let removing = ""; // the cancelled visit whose calendar event was just sent for removal
-/** A cancelled visit that is still on this phone's calendar, or that the front desk still expects. */
+/** A visit cancelled on the other phone that is still on this phone's calendar, or that the front desk still expects. */
 function cancelledCard({ id, title, date, time, onCalendar, untold }) {
-  const tapped = removing === id;
   const leftToDo = [untold && "The front desk has not been told that this ride is cancelled.", onCalendar && "This visit may still be on your calendar."].filter(Boolean).join(" ");
   const remove = () => {
     attempt(() => { store.remove(`steps-${id}`); calendar.forget(id); return true; });
-    if (question?.removed === id || (question && !question.visit && question.cancelled?.includes(id))) ask(null);
+    if (question && !question.visit && question.cancelled?.includes(id)) ask(null);
     render(true);
   };
-  const remover = (cls, label) => h("a", {
-    class: cls, href: removeLink(CONFIG.shortcutName, id), onclick: () => setTimeout(() => { removing = id; render(true); }, 800),
-  }, label);
+  const remover = h("a", {
+    class: "do", href: removeLink(CONFIG.shortcutName, id), onclick: () => setTimeout(() => { attempt(() => { calendar.forget(id); return true; }); render(true); }, 800),
+  }, jobLine(false, "", "Calendar not updated"));
   return h("section", { class: "card" },
     h("p", { class: "when" }, "Cancelled visit"),
     h("p", {}, h("strong", {}, title), `${longDate(date)}, ${niceTime(time)}`),
     untold && deskButton({ call: { cancelled: [id] }, line: jobLine(false, "", "Bus not cancelled") }),
-    onCalendar && !tapped && remover("do", jobLine(false, "", "Calendar not updated")),
-    onCalendar && tapped && [h("p", { class: "job" }, "Is it off your calendar?"),
-      h("button", { class: "main", type: "button", onclick: () => { attempt(() => calendar.forget(id)); removing = ""; render(true); } }, "Yes"),
-      remover("btn", "Try Again")],
+    onCalendar && remover,
     h("button", { class: "stop", type: "button", onclick: () => askFirst(leftToDo, "Keep It", "Delete", remove) }, "Delete"));
 }
 function cancelledCards() {
@@ -1700,7 +1696,7 @@ function editing([a, b, c, d, e]) {
 }
 const gateName = (by) => by || "Someone else";
 
-let gate = null; // { id, label, state: "checking" | "open" | "busy", by }: whether this phone may edit what is on screen
+let gate = null; // { id, label, state: "checking" | "open" | "busy", by, changed }: whether this phone may edit what is on screen
 /** What this person asked to be told about: { id, label, by, hash }. Kept on the phone, so closing the app does not lose it. */
 let waiting = null;
 try { waiting = JSON.parse(localStorage.getItem(WAITING)); } catch { /* start with nothing */ }
@@ -1719,22 +1715,32 @@ function savePhone(form) {
 
 let holdingLabel = ""; // what this phone is editing, in words
 
-/** Returns a page to show instead of the editor, or null once it is fine to edit. */
+let turn = Promise.resolve(); // taking and giving up a turn both need OneDrive, so they happen one after the other
+const typing = () => view.querySelector("form.unsaved, dialog") || view.contains(document.activeElement?.closest("input, select, textarea"));
+
+/**
+ * Returns a page to show instead of the editor, or null when it is fine to edit. OneDrive takes a few seconds to say
+ * whether someone else is editing, so the editor shows at once and only makes way if they are. A change that comes in
+ * meanwhile is shown, unless something is being typed: then saving says so (changedSince).
+ */
 function holdEditor(target) {
   if (gate?.id !== target.id) {
     const mine = (gate = { ...target, state: "checking" });
-    const leaving = edits.holding() ? finish() : Promise.resolve();
-    leaving.then(() => (gate === mine ? edits.start(target.id) : null)).then((r) => {
-      if (gate !== mine) { if (r?.ok) { holdingLabel = target.label; letGo(); } return; }
+    turn = turn.then(async () => {
+      if (gate !== mine) return;
+      if (edits.holding() && edits.holding() !== target.id) await finish();
+      if (gate !== mine) return;
+      const r = await edits.start(target.id);
       if (r.ok) holdingLabel = target.label;
+      if (gate !== mine) return; // they have left, and letGo or the next editor gives up this turn
       gate.state = r.ok ? "open" : "busy";
       gate.by = r.by;
       if (r.ok && waiting?.id === target.id) setWaiting(null);
-      render();
+      if (!r.ok) render();
+      else if (mine.changed && !typing()) render(true);
     });
   }
-  if (gate.state === "open") return null;
-  if (gate.state === "checking") return [h("p", { role: "status" }, "Opening…")];
+  if (gate.state !== "busy") return null;
   const asked = waiting?.id === target.id;
   return [
     h("h1", {}, `${gateName(gate.by)} is editing ${gate.label} right now`),
@@ -1751,7 +1757,7 @@ async function finish() {
 }
 function letGo() {
   gate = null;
-  if (edits.holding()) finish();
+  turn = turn.then(() => (edits.holding() && edits.holding() !== gate?.id ? finish() : null));
 }
 
 const bar = document.getElementById("bar");
@@ -1844,12 +1850,12 @@ async function stillEditing() {
 /** True while someone is in the middle of something that leaving the page would lose. */
 function isBusy() {
   const [a, b] = route();
-  return a === "schedule" || a === "doctor" || a === "medicine" || a === "pharmacy" || a === "cancel" || a === "import" || (a === "schedules" && b) || edits.holding() || bar.childElementCount
+  return a === "schedule" || a === "doctor" || a === "medicine" || a === "pharmacy" || a === "cancel" || a === "import" || (a === "schedules" && b) || edits.holding() || gate?.state === "checking" || bar.childElementCount
     || view.querySelector("dialog, form.unsaved, details[open]") || view.contains(document.activeElement?.closest("input, select, textarea"));
 }
 setInterval(stillEditing, TOUCH_MS);
 setInterval(checkWaiting, 10e3);
-store.onChange((local) => { if (!local) refresh(); });
+store.onChange((local) => { if (local) return; if (gate) gate.changed = true; refresh(); });
 render();
 cloud.open(isBusy);
 navigator.storage?.persist?.();
