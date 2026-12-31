@@ -27,7 +27,7 @@ export const outFront = (v, bus) => (!noBus(v) && hasRide(v) ? readyBy(bus, v.da
 
 /**
  * The event starts when to be out front for the bus, so the title gives both times: that one, then the appointment's.
- * With no such time it starts at the appointment.
+ * With no such time it starts at the appointment. The reason for the visit, if there is one, comes before the times, to say first why they are going.
  */
 export function eventFor(visit, bus, minutes = 60) {
   const visitStart = toDate(visit.date, visit.time);
@@ -36,7 +36,7 @@ export function eventFor(visit, bus, minutes = 60) {
   const clock = (t) => niceTime(t).slice(0, -3);
   return {
     code: visit.id,
-    title: `${visit.patient ? `${visit.patient}: ` : ""}${front ? `Out Front ${clock(toTime(front))}, ` : atHome(visit) ? "At Home, " : ""}${visit.doctorName} ${clock(visit.time)}`,
+    title: `${visit.patient ? `${visit.patient}: ` : ""}${visit.reason ? `${visit.reason}, ` : ""}${front ? `Out Front ${clock(toTime(front))}, ` : atHome(visit) ? "At Home, " : ""}${visit.doctorName} ${clock(visit.time)}`,
     start: ready,
     end: new Date(visitStart.getTime() + minutes * 60e3),
     alert: new Date(ready.getTime() - 60 * 60e3),
@@ -125,10 +125,10 @@ const LOG = "dr.calendar";
 export function createCalendarLog(storage) {
   const read = () => { try { return JSON.parse(storage.getItem(LOG)) || {}; } catch { return {}; } };
   const write = (all) => storage.setItem(LOG, JSON.stringify(all));
-  const stamp = (v) => [v.date, v.time, v.address, ...(v.patient ? [v.patient] : []), ...(v.special || v.alternate ? ["special"] : []), ...(v.special && !v.alternate && hasRide(v) ? ["ride"] : [])].join("|");
+  const stamp = (v) => [v.date, v.time, v.address, ...(v.patient ? [v.patient] : []), ...(v.reason ? [`for ${v.reason}`] : []), ...(v.special || v.alternate ? ["special"] : []), ...(v.special && !v.alternate && hasRide(v) ? ["ride"] : [])].join("|");
   return {
     /** It was sent, but only this person can say that it arrived. */
-    sent: (v) => write({ ...read(), [v.id]: { waiting: true, stamp: stamp(v), title: v.doctorName, date: v.date, time: v.time, address: v.address, patient: v.patient || "" } }),
+    sent: (v) => write({ ...read(), [v.id]: { waiting: true, stamp: stamp(v), title: v.doctorName, date: v.date, time: v.time, address: v.address, patient: v.patient || "", reason: v.reason || "" } }),
     confirm(id) { const all = read(); if (all[id]) { delete all[id].waiting; write(all); } },
     forget(id) { const all = read(); delete all[id]; write(all); },
     /** "none", "current", "old" when the visit changed after it was sent, or "waiting" for someone to say that it arrived. */
@@ -136,7 +136,7 @@ export function createCalendarLog(storage) {
     /** What changed since it was sent, in words. */
     changed(v) {
       const e = read()[v.id] || {};
-      return [e.date !== v.date && "day", e.time !== v.time && "time"].filter(Boolean).join(" and ") || (e.address !== v.address ? "office" : (e.patient ?? (v.patient || "")) === (v.patient || "") ? "bus ride" : "name");
+      return [e.date !== v.date && "day", e.time !== v.time && "time"].filter(Boolean).join(" and ") || (e.address !== v.address ? "office" : (e.patient ?? (v.patient || "")) === (v.patient || "") ? ((e.reason || "") === (v.reason || "") ? "bus ride" : "reason") : "name");
     },
     /** Upcoming events on this phone whose visit was cancelled, here or on the other phone. */
     leftovers: (exists, now = new Date()) => Object.entries(read())

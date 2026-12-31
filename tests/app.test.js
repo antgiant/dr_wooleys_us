@@ -66,6 +66,7 @@ test("shortcut link carries the event, with the right offset after the clocks ch
   assert.equal(p.alert, "2027-03-15T12:15:00.000Z");
   assert.equal(p.title, "Out Front 9:15, Dr. O'Neil & Sons 10:15");
   assert.equal(eventFor({ ...visit, patient: "Pat" }, BUS).title, "Pat: Out Front 9:15, Dr. O'Neil & Sons 10:15");
+  assert.equal(eventFor({ ...visit, patient: "Pat", reason: "Yearly checkup" }, BUS).title, "Pat: Yearly checkup, Out Front 9:15, Dr. O'Neil & Sons 10:15");
   const own = eventFor({ ...visit, patient: "Pat", special: true }, BUS);
   assert.deepEqual([own.title, own.start.toISOString(), own.alert.toISOString()], ["Pat: Dr. O'Neil & Sons 10:15", "2027-03-15T14:15:00.000Z", "2027-03-15T13:15:00.000Z"]);
   assert.doesNotMatch(own.notes, /bus|false/);
@@ -307,6 +308,9 @@ test("the calendar step says what changed", () => {
   assert.equal(log.changed({ ...v, time: "10:00" }), "time");
   assert.equal(log.changed({ ...v, date: "2027-01-06", time: "10:00" }), "day and time");
   assert.equal(log.changed({ ...v, address: "2 B St" }), "office");
+  assert.equal(log.state({ ...v, reason: "" }), log.state(v), "an empty reason changes nothing");
+  assert.equal(log.state({ ...v, reason: "Checkup" }), "old");
+  assert.equal(log.changed({ ...v, reason: "Checkup" }), "reason");
 });
 
 const { LABS, labsToAdd } = await import("../js/labs.js");
