@@ -523,28 +523,19 @@ const mapSearch = (d) => `https://maps.apple.com/search?query=${encodeURICompone
 /** True if the bus can make this day and time at an area, whatever the notice. */
 const busCanMake = (area, v) => fitsBus(bus(), v.date, v.time, area);
 
-function specialties() {
-  const groups = bySpecialty();
+let listAt = 0; // how far down a list of doctors was when one was opened, so that going back returns there
+/** Every doctor under a heading with the specialty. */
+const doctorList = (hrefOf) => bySpecialty().map((g) => [h("h2", { class: "group" }, g.name || "Other"),
+  h("nav", { class: "card list", "aria-label": g.name || "Other" }, g.doctors.map((d) => h("a", { href: hrefOf(d), onclick: () => { listAt = scrollY; } },
+    h("strong", {}, titleOf(d)), practiceOf(d) && h("span", {}, practiceOf(d)))))]);
+
+/** The first step of a new visit. */
+function whichDoctor() {
   return [
     back("#/", "Visits"),
-    h("h1", {}, "What kind of doctor?"),
-    groups.map((g) => {
-      const only = g.doctors.length === 1 && g.doctors[0];
-      const href = only ? officeHref(only, only.offices[0]) : `#/schedule/kind/${encodeURIComponent(g.key)}`;
-      return h("a", { class: "card", href }, h("strong", {}, g.name), h("span", { class: "kind" }, and(g.doctors.map(titleOf))));
-    }),
-    !groups.length && h("a", { class: "btn main", href: "#/doctor/new" }, "Add Doctor"),
-  ];
-}
-
-function chooseDoctor(key) {
-  const g = bySpecialty().find((x) => x.key === key);
-  if (!g) return specialties();
-  return [
-    back("#/schedule"),
     h("h1", {}, "Which doctor?"),
-    g.doctors.map((d) => h("a", { class: "card", href: officeHref(d, d.offices[0]) },
-      h("strong", {}, titleOf(d)), h("span", { class: "address" }, d.offices[0].address))),
+    doctorList((d) => officeHref(d, d.offices[0])),
+    !store.doctors().length && h("a", { class: "btn main", href: "#/doctor/new" }, "Add Doctor"),
   ];
 }
 
@@ -608,7 +599,7 @@ function chooseTime(docId, officeId, visitId) {
   const d = store.get(docId);
   const v = visitId && store.get(visitId);
   const o = d?.offices.find((x) => x.id === officeId);
-  if (!o || (visitId && !v)) return specialties();
+  if (!o || (visitId && !v)) return whichDoctor();
   const key = `${docId}/${officeId}/${visitId}`;
   const anyTime = !!(v?.special || v?.alternate);
   const keep = v && (anyTime || atHome(o));
@@ -925,7 +916,6 @@ async function makeUsual(id, officeId) {
   if (route()[0] === "doctors") render(true);
 }
 
-let listAt = 0; // how far down the doctors list was when a doctor was opened, so that going back returns there
 function doctors() {
   const list = store.doctors();
   const lab = labsToAdd(bus().id, list);
@@ -933,9 +923,7 @@ function doctors() {
     h("h1", {}, "My doctors"),
     h("a", { class: "btn main", href: "#/doctor/new" }, "Add Doctor"),
     h("a", { class: "btn", href: "#/import" }, "Add from a File"),
-    bySpecialty().map((g) => [h("h2", { class: "group" }, g.name || "Other"),
-      h("nav", { class: "card list", "aria-label": g.name || "Other" }, g.doctors.map((d) => h("a", { href: `#/doctors/${d.id}`, onclick: () => { listAt = scrollY; } },
-        h("strong", {}, titleOf(d)), practiceOf(d) && h("span", {}, practiceOf(d)))))]),
+    doctorList((d) => `#/doctors/${d.id}`),
     !list.length && h("p", { class: "kind" }, "No doctors yet."),
     lab && h("button", { type: "button", onclick: () => { if (attempt(() => store.put(lab))) render(true); } }, "Add Nearby Quest Labs"),
   ];
@@ -1815,13 +1803,13 @@ function render(stay = false) {
   if (a) confirmed = null;
   const target = cloud.folder() ? editing(at) : null;
   if (!target && gate) letGo();
-  const page = (target && holdEditor(target)) || (a === "schedule" ? (b === "kind" ? chooseDoctor(c) : b === "doctor" ? chooseTime(c, d, e) : b === "offices" ? chooseOffice(c, d) : specialties())
+  const page = (target && holdEditor(target)) || (a === "schedule" ? (b === "doctor" ? chooseTime(c, d, e) : b === "offices" ? chooseOffice(c, d) : whichDoctor())
     : a === "visit" ? visitPage(b) : a === "doctors" ? (b ? doctorDetails(b) : doctors()) : a === "import" ? importPage(b) : a === "doctor" ? doctorPage(b) : a === "settings" ? settings() : a === "join" ? joinPage(b)
       : a === "schedules" ? (b ? schedulePage(b, c) : schedules()) : a === "finish" ? finishPage(b) : a === "rx" ? (!CONFIG.prescriptions ? rxPage() : b === "medicine" ? medicineDetails(c) : b === "pharmacy" ? pharmacyDetails(c) : rxPage()) : a === "medicine" ? (CONFIG.prescriptions ? medicinePage(b, c) : rxPage()) : a === "pharmacy" ? pharmacyPage(b) : a === "desk" ? deskPage(b) : a === "cancel" ? cancelPage(b) : a === "name" ? namePage(b) : a === "notes" ? notesPage(b) : home());
   view.replaceChildren(...page.flat(Infinity).filter(Boolean), ...(a ? [doneButton()] : []));
   const tab = a === "import" && b === "rx" ? "#/rx" : ["doctors", "doctor", "import"].includes(a) ? "#/doctors" : ["rx", "medicine", "pharmacy"].includes(a) ? "#/rx" : a === "settings" || a === "join" || a === "schedules" ? "#/settings" : "#/";
   document.querySelectorAll("#tabs a").forEach((el) => (el.getAttribute("href") === tab ? el.setAttribute("aria-current", "page") : el.removeAttribute("aria-current")));
-  const backToList = a === "doctors" && !b && (shown[0] === "doctor" || (shown[0] === "doctors" && shown[1]));
+  const backToList = !b && ((a === "doctors" && shown[0] === "doctor") || (["doctors", "schedule"].includes(a) && shown[0] === a && shown[1]));
   if (!stay) { view.focus({ preventScroll: true }); window.scrollTo(0, backToList ? listAt : 0); }
   shown = at;
 }
