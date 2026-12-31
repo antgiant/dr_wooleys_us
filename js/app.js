@@ -10,7 +10,7 @@ import { labsToAdd } from "./labs.js";
 import { additionsIn, doctorsIn, fixed, fixesFor, newOffices, newVisits, sameDoctor } from "./contacts.js";
 import { phoneText, samePhone, telLink } from "./phone.js";
 import { readLabel, wordsIn } from "./label.js";
-import { KNOWN, STATUSES, byPerson, gotRefill, listChanges, medicinesInOrder, newPharmacies, openHours, pharmacyFills, refillDue, refillFrom, runsOut, webAddress } from "./pharmacy.js";
+import { KNOWN, STATUSES, byPerson, gotRefill, listChanges, medicinesInOrder, newPharmacies, openHours, personHere, pharmacyFills, refillDue, refillFrom, runsOut, webAddress } from "./pharmacy.js";
 
 const store = createStore(localStorage);
 const cloud = createCloud(store, () => { if (["", "settings"].includes(route()[0])) refresh(); });
@@ -1031,7 +1031,7 @@ function importPage(from) {
   };
   const fixRow = (fix) => row(fixRows, { fix }, titleOf(fix.doctor), [{ phone2: "Second phone", others: "Other providers" }[fix.field], ...[fix.from, fix.from && "changes to", fix.to].map((x) => (/^phone/.test(fix.field) ? phoneText(x) : x))], !fix.ask);
   // The doctor in a pharmacy's list is a name; here it is the doctor on this list, when there is one.
-  const lists = (CONFIG.prescriptions ? incoming.lists : []).map((l) => ({ ...l, medicines: l.medicines.map(({ doctor, ...m }) => {
+  const lists = (CONFIG.prescriptions ? incoming.lists : []).map((l) => ({ ...l, person: personHere(l.person, [...store.visits().map((v) => v.patient), ...store.medicines().map((m) => m.person)]), medicines: l.medicines.map(({ doctor, ...m }) => {
     const d = doctor && store.doctors().find((x) => sameDoctor(x, { name: doctor }));
     return { ...m, ...(d && { doctorId: d.id }) };
   }) }));

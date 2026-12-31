@@ -64,6 +64,12 @@ export function listChanges(lists, medicines, pharmacies) {
   }
   return out;
 }
+/** The name already used here for someone a pharmacy lists by first name, when only one person fits. Otherwise the name as listed. */
+export function personHere(listed, known) {
+  const first = (x) => x.trim().split(/\s+/)[0].toLowerCase();
+  const fits = [...new Map(known.filter((x) => first(x || "") === first(listed)).reverse().map((x) => [x.trim().toLowerCase(), x.trim()])).values()];
+  return fits.length === 1 ? fits[0] : listed;
+}
 /** The pharmacies in a file that aren't here yet. */
 export const newPharmacies = (wanted, pharmacies) => wanted.filter((w) => !pharmacies.some((p) => same(p.name, w.name)));
 

@@ -607,7 +607,7 @@ test("a medicine's refill date comes from its last fill, or from the pharmacy wh
 });
 
 test("a pharmacy's list adds, changes and drops only what is different", async () => {
-  const { listChanges, newPharmacies } = await import("../js/pharmacy.js");
+  const { listChanges, newPharmacies, personHere } = await import("../js/pharmacy.js");
   const at = [{ id: "p", name: "Sample Pharmacy" }];
   const m = (id, more) => ({ id, name: id, person: "Pat", pharmacyId: "p", days: 30, refills: null, ...more });
   const mine = [m("Same"), m("Old", { status: "ordered" }), m("Gone"), m("Other", { person: "Al" }), m("Elsewhere", { pharmacyId: "q" })];
@@ -617,6 +617,7 @@ test("a pharmacy's list adds, changes and drops only what is different", async (
   assert.deepEqual(got.updates.map((x) => [x.medicine.id, x.next]), [["Old", { status: "shipped", expected: "2027-01-05" }]]);
   assert.deepEqual(got.gone.map((x) => x.id), ["Gone"]);
   assert.equal(newPharmacies([{ name: "SAMPLE pharmacy" }, { name: "Another" }], at).length, 1);
+  assert.deepEqual([["Pat Sample", "pat sample", "", undefined], ["Pat Sample", "Pat Other"], ["Patrick"]].map((known) => personHere("Pat", known)), ["Pat Sample", "Pat", "Pat"]);
 });
 
 test("a bottle's label fills in the prescription", async () => {
