@@ -373,18 +373,22 @@ const markDesk = (v) => markButton(deskDone(v), noBus(v) ? "Bus Cancelled" : "Bu
   setStep(v, noBus(v) || deskDone(v) ? { told: "", toldFor: "" } : { told: stampOf(v), toldFor: v.patient || "" });
   switched(v);
 });
-const askAlternate = (v) => askYes("Is alternate transportation arranged?", () => switchAlternate(v));
+const driverField = (value = "", oninput) => h("label", {}, "Who is giving the ride?", optional(), h("input", { name: "driver", autocomplete: "off", autocapitalize: "words", maxlength: 60, value, oninput }));
+function askAlternate(v) {
+  let driver = "";
+  askYes("Is alternate transportation arranged?", () => switchAlternate(v, driver.trim()), "Not Yet", undefined, driverField("", (e) => { driver = e.target.value; }));
+}
 /** Only a visit outside the bus schedule has this still to do, and only until the bus is requested: it needs one ride or the other. */
 function alternateLine(v) {
   if (atHome(v)) return null;
-  if (v.alternate) return jobLine(true, "Alternate transportation");
-  return !deskDone(v) && !waits(v) && !busCanMake(areaOf(v), v) && h("button", { class: "do", type: "button", onclick: () => askAlternate(v) }, jobLine(false, "", "Alternate transportation"));
+  if (v.alternate) return jobLine(true, `Alternate transportation: ${v.driver || "Arranged"}`);
+  return !deskDone(v) && !waits(v) && !busCanMake(areaOf(v), v) && h("button", { class: "do", type: "button", onclick: () => askAlternate(v) }, jobLine(false, "", "Alternate transportation: Not arranged yet"));
 }
 /** Whether the bus is needed is only ever this person's choice: a visit outside the schedule may still get a ride. */
 const alternateButton = (v) => h("button", { type: "button", onclick: () => (v.alternate ? switchAlternate(v) : askAlternate(v)) }, v.alternate ? "Use the Bus Instead" : "Alternate Transportation");
-function askYes(words, then, no = "Not Yet", otherwise = () => {}) {
-  const box = h("dialog", { onclose: () => box.remove() }, h("p", {}, words),
-    h("button", { class: "main", type: "button", onclick: () => { box.close(); then(); } }, "Yes"),
+function askYes(words, then, no = "Not Yet", otherwise = () => {}, field = null) {
+  const box = h("dialog", { onclose: () => box.remove() }, h("p", {}, words), field,
+    h("button", { class: "main", type: "button", autofocus: true, onclick: () => { box.close(); then(); } }, "Yes"),
     h("button", { type: "button", onclick: () => { box.close(); otherwise(); } }, no));
   view.append(box);
   box.showModal();
@@ -400,10 +404,10 @@ function askRide(id, then) {
     then();
   });
 }
-const switchAlternate = (v) => (v.alternate ? saveAlternate(v) : askRide(v.id, () => saveAlternate(v)));
-function saveAlternate(v) {
+const switchAlternate = (v, driver = "") => (v.alternate ? saveAlternate(v) : askRide(v.id, () => saveAlternate(v, driver)));
+function saveAlternate(v, driver = "") {
   if (changedSince(v)) return;
-  const saved = attempt(() => store.put({ ...v, alternate: !v.alternate, special: v.special || (!!v.alternate && !busCanMake(areaOf(v), v)) }));
+  const saved = attempt(() => store.put({ ...v, alternate: !v.alternate, driver, special: v.special || (!!v.alternate && !busCanMake(areaOf(v), v)) }));
   if (!saved) return;
   // Without a ride to cancel or an out front time to take off the calendar, there is nothing to send.
   if (saved.alternate && !rideToCancel(saved) && calendar.state(saved) !== "old") toMain();
@@ -764,6 +768,7 @@ function confirmVisit(d, o, old) {
   const undo = () => { pick.time = ""; render(); };
   pick.patient ??= old?.patient ?? usualPatient();
   pick.alternate ??= !!old?.alternate;
+  pick.driver ??= old?.driver ?? "";
   pick.notes ??= old?.notes ?? "";
   pick.reason ??= old?.reason ?? "";
   const save = () => attempt(() => {
@@ -771,7 +776,7 @@ function confirmVisit(d, o, old) {
     if (patient && patient !== store.settings().patient) saveSettings({ patient });
     const v = store.put({
       id: old?.id || newId(), kind: "visit", doctorId: d.id, doctorName: titleOf(d), practice: practiceOf(d), specialty: d.specialty, address: o.address, phone: o.phone,
-      date: pick.day, time: pick.time, patient, reason: pick.reason.trim(), notes: pick.notes.trim(), ...(!atHome(o) && pick.alternate && { alternate: true }), ...(pick.special && { special: true, ride: old?.ride }),
+      date: pick.day, time: pick.time, patient, reason: pick.reason.trim(), notes: pick.notes.trim(), ...(!atHome(o) && pick.alternate && { alternate: true, driver: pick.driver.trim() }), ...(pick.special && { special: true, ride: old?.ride }),
     });
     pick = {};
     afterSaving(v);
@@ -786,7 +791,8 @@ function confirmVisit(d, o, old) {
       readyLine({ doctorId: d.id, date: pick.day, time: pick.time, address: o.address, special: pick.special, alternate: pick.alternate }),
       !atHome(o) && h("label", { class: "choose" },
         h("input", { type: "checkbox", checked: pick.alternate, onchange: (e) => { pick.alternate = e.target.checked; render(true); } }),
-        h("span", { class: "box", "aria-hidden": "true" }, "✓"), "Alternate transportation")),
+        h("span", { class: "box", "aria-hidden": "true" }, "✓"), "Alternate transportation"),
+      !atHome(o) && pick.alternate && driverField(pick.driver, (e) => { pick.driver = e.target.value; })),
     h("label", {}, "Who is this visit for?",
       h("input", { name: "patient", autocomplete: "off", autocapitalize: "words", value: pick.patient, oninput: (e) => { pick.patient = e.target.value; } })),
     reasonField(pick.reason, (e) => { pick.reason = e.target.value; }),
@@ -850,7 +856,7 @@ function visitPage(id) {
       !waits(v) && markDesk(v)),
     !past && store.get(v.doctorId) && h("a", { class: "btn", href: officesHref(store.get(v.doctorId), v.id) }, "Change Office"),
     !past && changeTime && h("a", { class: "btn", href: officeHref(changeTime.d, changeTime.o, v.id) }, "Change Day or Time"),
-    !past && !atHome(v) && h("section", { class: "card" }, v.alternate && alternateLine(v), alternateButton(v)),
+    !past && !atHome(v) && h("section", { class: "card" }, v.alternate && [alternateLine(v), h("a", { class: "btn", href: `#/driver/${id}` }, v.driver ? "Change Who Is Driving" : "Add Who Is Driving")], alternateButton(v)),
     h("a", { class: "btn", href: `#/notes/${id}` }, v.notes ? "Change Notes" : "Add Notes"),
     past
       ? deleteButton(v, () => location.replace("#/"))
@@ -877,8 +883,8 @@ function notesPage(id) {
 }
 
 const reasonField = (value = "", oninput) => h("label", {}, "Reason for visit", optional(), h("input", { name: "reason", autocomplete: "off", autocapitalize: "sentences", maxlength: 80, value, oninput }));
-/** Changes who a saved visit is for, or its reason. Both are in the calendar event, and neither is anything new for the front desk. */
-function wordsPage(id, key, field, also) {
+/** Changes who a saved visit is for, or its reason. Both are in the calendar event, and neither is anything new for the front desk. `onlyHere` is for words that are in neither. */
+function wordsPage(id, key, field, also, onlyHere = false) {
   const v = store.get(id);
   if (!v) return home();
   const form = h("form", {
@@ -888,7 +894,8 @@ function wordsPage(id, key, field, also) {
       if (value === (v[key] || "")) return location.replace(`#/visit/${id}`);
       if (changedSince(v)) return;
       const saved = attempt(() => { also?.(value); return store.put({ ...v, [key]: value, ...(wasFar(v) && { far: true }) }); });
-      if (saved) afterSaving(saved, false);
+      if (saved && onlyHere) location.replace(`#/visit/${id}`);
+      else if (saved) afterSaving(saved, false);
     },
   }, field(v), h("button", { class: "main" }, "Save"));
   return [back(`#/visit/${id}`), h("h1", {}, v.doctorName), form];
@@ -900,6 +907,7 @@ const namePage = (id) => wordsPage(id, "patient",
     if (toldOf(id)) setStep({ id }, { toldFor: patient }); // a later email about this ride uses the new name
   });
 const reasonPage = (id) => wordsPage(id, "reason", (v) => reasonField(v.reason));
+const driverPage = (id) => wordsPage(id, "driver", (v) => driverField(v.driver), undefined, true);
 
 function cancelPage(id) {
   const v = store.get(id);
@@ -1697,7 +1705,7 @@ function schedulePage(id, index) {
 
 /** What the current page edits: { id, label }, or null for pages that only show things. */
 function editing([a, b, c, d, e]) {
-  const visitId = a === "cancel" || a === "name" || a === "reason" || a === "notes" ? b : a === "schedule" ? (b === "doctor" ? e : b === "offices" ? d : "") : "";
+  const visitId = a === "cancel" || a === "name" || a === "reason" || a === "driver" || a === "notes" ? b : a === "schedule" ? (b === "doctor" ? e : b === "offices" ? d : "") : "";
   const r = visitId ? store.get(visitId)
     : ["doctor", "medicine", "pharmacy"].includes(a) && b !== "new" ? store.get(b) : a === "schedules" && b && b !== "new" ? store.schedules().find((s) => s.id === b) : null;
   return r ? { id: r.id, label: r.kind === "visit" ? `the ${r.doctorName} visit` : titleOf(r) } : null;
@@ -1827,7 +1835,7 @@ function render(stay = false) {
   if (!target && gate) letGo();
   const page = (target && holdEditor(target)) || (a === "schedule" ? (b === "doctor" ? chooseTime(c, d, e) : b === "offices" ? chooseOffice(c, d) : whichDoctor())
     : a === "visit" ? visitPage(b) : a === "doctors" ? (b ? doctorDetails(b) : doctors()) : a === "import" ? importPage(b) : a === "doctor" ? doctorPage(b) : a === "settings" ? settings() : a === "join" ? joinPage(b)
-      : a === "schedules" ? (b ? schedulePage(b, c) : schedules()) : a === "finish" ? finishPage(b) : a === "rx" ? (!CONFIG.prescriptions ? rxPage() : b === "medicine" ? medicineDetails(c) : b === "pharmacy" ? pharmacyDetails(c) : rxPage()) : a === "medicine" ? (CONFIG.prescriptions ? medicinePage(b, c) : rxPage()) : a === "pharmacy" ? pharmacyPage(b) : a === "desk" ? deskPage(b) : a === "cancel" ? cancelPage(b) : a === "name" ? namePage(b) : a === "reason" ? reasonPage(b) : a === "notes" ? notesPage(b) : home());
+      : a === "schedules" ? (b ? schedulePage(b, c) : schedules()) : a === "finish" ? finishPage(b) : a === "rx" ? (!CONFIG.prescriptions ? rxPage() : b === "medicine" ? medicineDetails(c) : b === "pharmacy" ? pharmacyDetails(c) : rxPage()) : a === "medicine" ? (CONFIG.prescriptions ? medicinePage(b, c) : rxPage()) : a === "pharmacy" ? pharmacyPage(b) : a === "desk" ? deskPage(b) : a === "cancel" ? cancelPage(b) : a === "name" ? namePage(b) : a === "reason" ? reasonPage(b) : a === "driver" ? driverPage(b) : a === "notes" ? notesPage(b) : home());
   view.replaceChildren(...page.flat(Infinity).filter(Boolean), ...(a ? [doneButton()] : []));
   const tab = a === "import" && b === "rx" ? "#/rx" : ["doctors", "doctor", "import"].includes(a) ? "#/doctors" : ["rx", "medicine", "pharmacy"].includes(a) ? "#/rx" : a === "settings" || a === "join" || a === "schedules" ? "#/settings" : "#/";
   document.querySelectorAll("#tabs a").forEach((el) => (el.getAttribute("href") === tab ? el.setAttribute("aria-current", "page") : el.removeAttribute("aria-current")));
