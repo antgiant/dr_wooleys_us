@@ -66,17 +66,17 @@ export function firstDeskDay(ymd) {
  * The email to the front desk, with every visit in the next two months for everyone in order of date. It opens in the mail app and can only be plain text. What is new since they were last
  * told has a heading of its own right above it, and so does a visit that the regular bus cannot make.
  * A later one is there only if it changed or was cancelled after they were told. until: the last day of those two months.
+ * Who a visit is for is not a change for them, so it never gives a heading.
  * visit.was and cancelled[].was: what they were last told, { date, time, address, patient, special }; no `was` for a new visit.
  */
 export function rideEmail(to, visits, cancelled = [], rider = "", until = "") {
-  const renamed = (v) => (v.was.patient ?? (v.patient || "")) !== (v.patient || "");
-  const same = (v) => v.was && v.was.date === v.date && v.was.time === v.time && v.was.address === v.address && !v.was.special === !v.special && !renamed(v);
+  const same = (v) => v.was && v.was.date === v.date && v.was.time === v.time && v.was.address === v.address && !v.was.special === !v.special;
   const at = (v) => `${fullDay(v.date)} at ${niceTime(v.time)}`;
   const was = (now, before) => (before && before !== now ? ` (was ${before})` : "");
   const headingOf = (v) => (same(v) ? "" : !hasRide(v) ? "TRANSPORTATION NEEDED" : v.was ? "CHANGED" : "NEW");
   const linesOf = (v) => [
     `${at(v)}${was(at(v), v.was && at(v.was))}`,
-    `${v.patient ? `${v.patient}${was(v.patient, v.was && renamed(v) && v.was.patient)}: ` : ""}${v.doctorName} (${v.specialty})`,
+    `${v.patient ? `${v.patient}: ` : ""}${v.doctorName} (${v.specialty})`,
     v.practice,
     `${oneLine(v.address)}${was(oneLine(v.address), v.was && oneLine(v.was.address))}`,
     v.phone && `Office phone: ${phoneText(v.phone)}`,

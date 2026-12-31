@@ -85,7 +85,7 @@ const SPECIAL = "|special ride"; // ends the stamp of a visit outside the bus sc
 const stampOf = (v) => `${v.date}|${v.time}|${v.address}${v.special || v.alternate ? SPECIAL : ""}`;
 const stepsOf = (v) => {
   const s = store.get(`steps-${v.id}`);
-  const told = s?.told === stampOf(v) && (s.toldFor ?? (v.patient || "")) === (v.patient || "");
+  const told = s?.told === stampOf(v); // who it is for changes nothing for the front desk
   return { told, toldBefore: !!s?.told && !told, added: s?.added === stampOf(v) };
 };
 const setStep = (v, change) => attempt(() => store.put({ ...store.get(`steps-${v.id}`), id: `steps-${v.id}`, kind: "steps", ...change }));
@@ -298,7 +298,7 @@ function toMain() {
 const hasDesk = () => !!(frontDesk().email || frontDesk().phone);
 const NO_DESK = "dr.nodesk"; // the schedule this person chose to use without the front desk's email or phone
 /** After a visit is saved or changed. The first time, this phone needs the shortcut and a way to reach the front desk. */
-const afterSaving = (v) => (hasShortcut() && (hasDesk() || noBus(v) || waits(v) || localStorage.getItem(NO_DESK) === bus().id) ? schedule(v) : location.replace(`#/finish/${v.id}`));
+const afterSaving = (v, tellDesk = true) => (hasShortcut() && (!tellDesk || hasDesk() || noBus(v) || waits(v) || localStorage.getItem(NO_DESK) === bus().id) ? schedule(v, tellDesk) : location.replace(`#/finish/${v.id}`));
 function finishPage(id) {
   const v = store.get(id);
   if (!v) return home();
@@ -809,6 +809,7 @@ function visitPage(id) {
     back("#/", "Visits"),
     h("h1", {}, v.doctorName),
     h("p", { class: "under" }, v.specialty, v.patient && [h("br"), `For ${v.patient}`]),
+    !past && h("a", { class: "btn", href: `#/name/${id}` }, v.patient ? "Change Who It's For" : "Add Who It's For"),
     h("div", { class: "card" },
       h("p", { class: "when" }, longDate(v.date), h("br"), niceTime(v.time)),
       h("p", { class: "address" }, [v.practice, streetOf(v)].filter(Boolean).join("\n")),
@@ -844,7 +845,6 @@ function visitPage(id) {
     !past && store.get(v.doctorId) && h("a", { class: "btn", href: officesHref(store.get(v.doctorId), v.id) }, "Change Office"),
     !past && changeTime && h("a", { class: "btn", href: officeHref(changeTime.d, changeTime.o, v.id) }, "Change Day or Time"),
     !past && !atHome(v) && h("section", { class: "card" }, v.alternate && alternateLine(v), alternateButton(v)),
-    !past && h("a", { class: "btn", href: `#/name/${id}` }, v.patient ? "Change Name" : "Add Name"),
     h("a", { class: "btn", href: `#/notes/${id}` }, v.notes ? "Change Notes" : "Add Notes"),
     past
       ? deleteButton(v, () => location.replace("#/"))
@@ -881,7 +881,10 @@ function namePage(id) {
       if (patient === (v.patient || "")) return location.replace(`#/visit/${id}`);
       if (changedSince(v)) return;
       const saved = attempt(() => { if (patient) saveSettings({ patient }); return store.put({ ...v, patient }); });
-      if (saved) afterSaving(saved);
+      if (!saved) return;
+      // The name is in the calendar event. The front desk has nothing to hear, but a later email about this ride uses it.
+      if (toldOf(id)) setStep(v, { toldFor: patient });
+      afterSaving(saved, false);
     },
   },
     h("label", {}, "Who is this visit for?", h("input", { name: "patient", autocomplete: "off", autocapitalize: "words", value: v.patient ?? usualPatient() })),

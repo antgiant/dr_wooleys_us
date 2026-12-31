@@ -397,8 +397,10 @@ Please let me know that the rides are set.
 Thank you
 Pat Sample, Apt 1`);
   assert.match(read([{ ...told, address: "2 New St" }]).body, /CHANGED[^]*2 New St \(was 1 Test St, Longwood, FL\)/);
-  assert.match(read([{ ...told, patient: "Lee" }]).body, /CHANGED[^]*Lee \(was Pat\): Dr\. A/);
-  assert.match(read([{ ...told, was: { ...told.was, patient: undefined } }]).subject, /^Doctor rides$/, "told before names were kept");
+  const renamed = read([{ ...told, patient: "Lee" }]);
+  assert.match(renamed.subject, /^Doctor rides$/, "a new name is nothing the front desk has to hear");
+  assert.match(renamed.body, /Lee: Dr\. A/);
+  assert.doesNotMatch(renamed.body, /CHANGED|was Pat/);
   assert.match(read([{ ...told, special: true }]).body, /TRANSPORTATION NEEDED[^]*regular ride for this visit is no longer needed/);
   assert.match(read([{ ...told, was: { ...told.was, special: true } }]).subject, /CHANGED/);
   const riding = asTold({ ...special, ride: rideKey(special) });
