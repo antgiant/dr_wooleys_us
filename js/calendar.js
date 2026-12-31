@@ -1,6 +1,6 @@
 /** Turns a visit into a calendar event, for the iPhone shortcut or as an .ics file. */
 import { phoneText } from "./phone.js";
-import { toDate, toTime, readyBy } from "./schedule.js";
+import { toDate, toTime, toYmd, readyBy } from "./schedule.js";
 
 export const niceTime = (t) => {
   const h = Number(t.slice(0, 2));
@@ -48,12 +48,27 @@ export function eventFor(visit, bus, minutes = 60) {
 const fullDay = (ymd) => toDate(ymd).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
 const oneLine = (address) => address.replace(/\s*\n\s*/g, ", ");
 
+/** The last day the front desk hears about: two months ahead, or the end of that month when it is shorter. */
+export function lastDeskDay(now = new Date()) {
+  const end = new Date(now.getFullYear(), now.getMonth() + 3, 0, 12);
+  const day = new Date(now.getFullYear(), now.getMonth() + 2, now.getDate(), 12);
+  return toYmd(day < end ? day : end);
+}
+/** The first day on which a visit's day is within those two months. */
+export function firstDeskDay(ymd) {
+  const day = toDate(ymd);
+  day.setDate(day.getDate() - 63);
+  while (lastDeskDay(day) < ymd) day.setDate(day.getDate() + 1);
+  return toYmd(day);
+}
+
 /**
- * The email to the front desk, with every coming visit for everyone in order of date. It opens in the mail app and can only be plain text. What is new since they were last
+ * The email to the front desk, with every visit in the next two months for everyone in order of date. It opens in the mail app and can only be plain text. What is new since they were last
  * told has a heading of its own right above it, and so does a visit that the regular bus cannot make.
+ * A later one is there only if it changed or was cancelled after they were told. until: the last day of those two months.
  * visit.was and cancelled[].was: what they were last told, { date, time, address, patient, special }; no `was` for a new visit.
  */
-export function rideEmail(to, visits, cancelled = [], rider = "") {
+export function rideEmail(to, visits, cancelled = [], rider = "", until = "") {
   const renamed = (v) => (v.was.patient ?? (v.patient || "")) !== (v.patient || "");
   const same = (v) => v.was && v.was.date === v.date && v.was.time === v.time && v.was.address === v.address && !v.was.special === !v.special && !renamed(v);
   const at = (v) => `${fullDay(v.date)} at ${niceTime(v.time)}`;
@@ -77,8 +92,8 @@ export function rideEmail(to, visits, cancelled = [], rider = "") {
   const subject = `Doctor rides${rider ? ` for ${rider}` : ""}${news.length ? `: ${news.map(([word, list]) => `${word} ${list.map(short).join(", ")}`).join("; ")}` : ""}`;
   const body = [
     "Hello,",
-    !news.length ? "These are all of our coming doctor visits that need a ride. Nothing has changed."
-      : `These are all of our coming doctor visits that need a ride, in order of date.${items.some((x) => !x.heading) ? " The ones with no heading have not changed." : ""}`,
+    !news.length ? "These are all of our doctor visits in the next two months that need a ride. Nothing has changed."
+      : `These are all of our doctor visits in the next two months that need a ride, in order of date.${until && items.some((x) => x.date > until) ? " A later visit is listed only because it changed after we told you about it." : ""}${items.some((x) => !x.heading) ? " The ones with no heading have not changed." : ""}`,
     ...items.map(({ heading, lines }) => [heading && `*** ${heading} ***`, ...lines].filter(Boolean).join("\r\n")),
     "Please let me know that the rides are set.", ["Thank you", rider].filter(Boolean).join("\r\n"),
   ].join("\r\n\r\n");

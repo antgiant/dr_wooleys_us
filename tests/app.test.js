@@ -360,7 +360,7 @@ test("the front desk email lists every coming visit by date, with a heading on w
   assert.equal(m.subject, "Doctor rides for Pat Sample, Apt 1: NEW Jan 14 at 11:00 AM; CHANGED Jan 11 at 10:15 AM; TRANSPORTATION NEEDED Jan 12 at 4:30 PM; CANCELLED Jan 13 at 1:00 PM");
   assert.equal(m.body, `Hello,
 
-These are all of our coming doctor visits that need a ride, in order of date. The ones with no heading have not changed.
+These are all of our doctor visits in the next two months that need a ride, in order of date. The ones with no heading have not changed.
 
 Wednesday, January 6, 2027 at 9:00 AM
 Pat: Dr. A & B (Eyes)
@@ -676,4 +676,13 @@ test("the text for a driver says who, when and where, and not what the visit is 
   assert.equal(body({ ...visit, patient: "Pat", practice: "Sample Group" }), "Pat's appointment: Monday, March 15 at 10:15 AM\nDr. O'Neil & Sons\nSample Group\n1 Main St\nLongwood, FL");
   assert.match(body(visit), /^Appointment: Monday/);
   assert.doesNotMatch(body(visit), /Heart/);
+});
+
+test("the front desk hears about visits up to two months ahead", async () => {
+  const { firstDeskDay, lastDeskDay } = await import("../js/calendar.js");
+  for (const [today, last] of [[[2026, 11, 31], "2027-02-28"], [[2027, 0, 1], "2027-03-01"], [[2027, 0, 15], "2027-03-15"], [[2027, 10, 30], "2028-01-30"]]) assert.equal(lastDeskDay(new Date(...today)), last);
+  assert.deepEqual(["2027-03-01", "2027-03-15", "2027-04-30", "2028-02-29"].map(firstDeskDay), ["2027-01-01", "2027-01-15", "2027-03-01", "2027-12-29"]);
+  const visit = { doctorName: "Dr. A", specialty: "Eyes", date: "2027-06-01", time: "10:00", address: "1 A St", phone: "" };
+  const body = decodeURIComponent(rideEmail("d@example.com", [{ ...visit, was: { date: "2027-02-01", time: "10:00", address: "1 A St", patient: "", special: false } }], [], "", "2027-03-15"));
+  assert.match(body, /A later visit is listed only because it changed/);
 });

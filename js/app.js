@@ -3,7 +3,7 @@ import {
   DAY_NAMES, DEFAULT_SCHEDULE, areaFromAddress, areasOf, firstRideDay, fitsBus, holidayOn, readyBy, ridesFor, timesOn, toDate, toTime, toYmd, versionOn,
 } from "./schedule.js";
 import { createStore, exportText, inOrder, newId, parseExport, providersInOrder } from "./store.js";
-import { AT_HOME, addressText, atHome, townOf, noBus, createCalendarLog, eventFor, icsFor, niceTime, outFront, removeLink, setLink, streetOf, rideEmail } from "./calendar.js";
+import { firstDeskDay, lastDeskDay, AT_HOME, addressText, atHome, townOf, noBus, createCalendarLog, eventFor, icsFor, niceTime, outFront, removeLink, setLink, streetOf, rideEmail } from "./calendar.js";
 import { createCloud, findInvite } from "./cloud.js";
 import { TOUCH_MS, createEdits } from "./edits.js";
 import { labsToAdd } from "./labs.js";
@@ -163,9 +163,14 @@ function calendarButton(v, label, cls = "btn main") {
     onclick: () => setTimeout(() => { calendar.sent(v); askAboutCalendar(v); if (route()[0]) location.replace("#/"); else render(); }, 800),
   }, label);
 }
-/** The coming visits that need the bus, which is what the front desk needs to know. */
-const coming = () => store.visits().filter((v) => !isPast(v) && !noBus(v));
-const deskEmail = () => rideEmail(frontDesk().email, coming().map((v) => ({ ...v, was: toldOf(v.id) })), untoldCancels(), store.settings().rider);
+/** The front desk only hears about rides up to two months ahead. A later visit waits, unless they already know of a ride for it. */
+const tooFar = (v) => v.date > lastDeskDay();
+const waits = (v) => !noBus(v) && tooFar(v) && !store.get(`steps-${v.id}`)?.told;
+/** The coming visits that need the bus and that the front desk should hear about now. A later one is among them only when it changed since they were told. */
+const coming = () => store.visits().filter((v) => !isPast(v) && !noBus(v) && !waits(v) && !(tooFar(v) && stepsOf(v).told));
+/** Visits that were too far off when they were saved and have come within two months since, so nobody has been asked about them yet. */
+const nowDue = () => coming().filter((v) => !toldOf(v.id) && v.date > lastDeskDay(new Date(v.updatedAt)));
+const deskEmail = () => rideEmail(frontDesk().email, coming().map((v) => ({ ...v, was: toldOf(v.id) })), untoldCancels(), store.settings().rider, lastDeskDay());
 /**
  * This app cannot see whether an event was added, an email was sent or a call was answered, so the main page asks. Until
  * the answer is yes, it counts as not done. Kept on the phone, because an iPhone may close the app while Mail is open.
@@ -205,14 +210,22 @@ const QUESTIONS = {
   call: ["Did you tell the front desk?", "Yes", "Not Yet"],
   calendar: ["Did the visit go on your calendar?", "Yes", "No"],
 };
+/** Asks for the email once visits come within two months. It stays until the front desk has been told. */
+function dueCard() {
+  const due = nowDue();
+  return due.length > 0 && h("section", { class: "card current" },
+    h("p", { class: "when" }, "Time to request the bus"),
+    due.map((v) => h("p", { class: "kind" }, longDate(v.date), h("br"), v.doctorName, v.patient && [h("br"), v.patient])),
+    deskButton({ next: due[0].id, call: { told: due.map(tellingOf) } }));
+}
 function askCard() {
   if (confirmed) {
     const v = store.get(confirmed.visit);
     return h("section", { class: "card current", role: "status" },
       confirmed.calendar && jobLine(true, "Calendar updated"), confirmed.desk && confirmed.requested && jobLine(true, "Bus requested"), confirmed.desk && confirmed.cancelled && jobLine(true, "Bus cancelled"),
-      !confirmed.desk && v && !deskDone(v) && [deskLine(v, true), visitDeskButton(v)]);
+      !confirmed.desk && v && !deskDone(v) && !waits(v) && [deskLine(v, true), visitDeskButton(v)]);
   }
-  if (!question) return null;
+  if (!question) return dueCard();
   const [words, yes, no] = QUESTIONS[question.kind];
   const saidNo = () => {
     const { kind, visit, added } = question;
@@ -267,7 +280,7 @@ const shortcutButton = () => h("a", { class: `btn ${hasShortcut() ? "" : "main"}
  * the question about the email confirms both.
  */
 function schedule(v, tellDesk = true) {
-  const email = tellDesk && (!noBus(v) || rideToCancel(v)) && frontDesk().email;
+  const email = tellDesk && (coming().some((x) => x.id === v.id) || rideToCancel(v)) && frontDesk().email;
   const link = setLink(CONFIG.shortcutName, eventFor(v, bus(), store.settings().visitMinutes),
     email && deskEmail());
   attempt(() => calendar.sent(v));
@@ -284,11 +297,11 @@ function toMain() {
 const hasDesk = () => !!(frontDesk().email || frontDesk().phone);
 const NO_DESK = "dr.nodesk"; // the schedule this person chose to use without the front desk's email or phone
 /** After a visit is saved or changed. The first time, this phone needs the shortcut and a way to reach the front desk. */
-const afterSaving = (v) => (hasShortcut() && (hasDesk() || noBus(v) || localStorage.getItem(NO_DESK) === bus().id) ? schedule(v) : location.replace(`#/finish/${v.id}`));
+const afterSaving = (v) => (hasShortcut() && (hasDesk() || noBus(v) || waits(v) || localStorage.getItem(NO_DESK) === bus().id) ? schedule(v) : location.replace(`#/finish/${v.id}`));
 function finishPage(id) {
   const v = store.get(id);
   if (!v) return home();
-  const askDesk = !hasDesk() && !noBus(v);
+  const askDesk = !hasDesk() && !noBus(v) && !waits(v);
   return [
     h("h1", {}, "Finish scheduling"),
     !hasShortcut() && h("section", { class: "card" },
@@ -322,7 +335,7 @@ const jobLine = (done, yes, no) => h("p", { class: `job ${done ? "yes" : "no"}` 
 /** After a status was switched by hand, the main page does not go on asking about, or repeating, what it now says. */
 function switched(v) {
   confirmed = null;
-  if (question?.visit === v.id && calendarDone(v) && (question.kind === "calendar" || deskDone(v))) ask(null);
+  if (question?.visit === v.id && calendarDone(v) && (question.kind === "calendar" || deskDone(v) || waits(v))) ask(null);
   render(true);
 }
 /** The other phone may have added the visit, and then only a change makes this phone's calendar out of date. */
@@ -337,6 +350,7 @@ const deskDone = (v) => (noBus(v) ? !rideToCancel(v) : stepsOf(v).told);
 /** A visit without the bus does not concern the front desk, unless they still have a ride planned for it. */
 function deskLine(v, still = false) {
   if (noBus(v) && !rideToCancel(v)) return null;
+  if (waits(v)) return h("p", { class: "kind" }, `Request the bus starting ${shortDate(firstDeskDay(v.date))}`);
   const line = noBus(v) ? jobLine(false, "", "Bus not cancelled") : jobLine(deskDone(v), "Bus requested", "Bus not requested");
   return still || deskDone(v) ? line : visitDeskButton(v, false, line);
 }
@@ -357,7 +371,7 @@ const askAlternate = (v) => askYes("Is alternate transportation arranged?", () =
 function alternateLine(v) {
   if (atHome(v)) return null;
   if (v.alternate) return jobLine(true, "Alternate transportation");
-  return !deskDone(v) && !busCanMake(areaOf(v), v) && h("button", { class: "do", type: "button", onclick: () => askAlternate(v) }, jobLine(false, "", "Alternate transportation"));
+  return !deskDone(v) && !waits(v) && !busCanMake(areaOf(v), v) && h("button", { class: "do", type: "button", onclick: () => askAlternate(v) }, jobLine(false, "", "Alternate transportation"));
 }
 /** Whether the bus is needed is only ever this person's choice: a visit outside the schedule may still get a ride. */
 const alternateButton = (v) => h("button", { type: "button", onclick: () => (v.alternate ? switchAlternate(v) : askAlternate(v)) }, v.alternate ? "Use the Bus Instead" : "Alternate Transportation");
@@ -626,11 +640,27 @@ function chooseTime(docId, officeId, visitId) {
   ];
 }
 
+/** The other visits on a day, for either person. The visit being moved is not one of them. */
+const sameDay = (day) => store.visits().filter((v) => v.date === day && !pick.key.endsWith(`/${v.id}`));
+const sameDayLines = (visits) => [
+  h("span", { class: "head" }, `You already have ${visits.length === 1 ? "a visit" : `${visits.length} visits`} that day`),
+  visits.map((v) => h("span", { class: "other" }, longDate(v.date), h("br"), niceTime(v.time), h("br"), v.doctorName, v.patient && [h("br"), v.patient])),
+];
+const sameDayWarning = (day) => { const visits = sameDay(day); return visits.length > 0 && h("div", { class: "warn", role: "status" }, sameDayLines(visits)); };
+/** Before a day with another visit is used, says which visit that is. */
+function checkDay(day, then) {
+  const visits = sameDay(day);
+  if (visits.length) askFirst(sameDayLines(visits), "Pick Another Day", "Use This Day Anyway", then);
+  else then();
+}
+
 /** Any day and time, for a visit outside the bus schedule or at home. */
 function ownTimeForm(isHome, area) {
+  const kept = pick.day; // a day that was already chosen needs no second question
+  const warning = h("div", {}, sameDayWarning(pick.day));
   const form = h("form", {
     class: "card",
-    oninput: () => { pick.day = form.day.value; pick.own = form.time.value; form.time.setCustomValidity(""); },
+    oninput: () => { if (form.day.value !== pick.day) warning.replaceChildren(sameDayWarning(form.day.value) || ""); pick.day = form.day.value; pick.own = form.time.value; form.time.setCustomValidity(""); },
     onsubmit: (e) => {
       e.preventDefault();
       if (toDate(form.day.value, form.time.value) < new Date()) {
@@ -638,16 +668,21 @@ function ownTimeForm(isHome, area) {
         form.time.reportValidity();
         return;
       }
-      pick.day = form.day.value;
-      pick.time = form.time.value;
-      // A time the bus makes anyway, with enough notice, is a regular ride.
-      const notice = toDate(pick.day, pick.time) - new Date() >= bus().notice * 3600e3;
-      pick.special = !isHome && !(notice && busCanMake(area, { date: pick.day, time: pick.time }));
-      render();
+      const use = () => {
+        pick.day = form.day.value;
+        pick.time = form.time.value;
+        // A time the bus makes anyway, with enough notice, is a regular ride.
+        const notice = toDate(pick.day, pick.time) - new Date() >= bus().notice * 3600e3;
+        pick.special = !isHome && !(notice && busCanMake(area, { date: pick.day, time: pick.time }));
+        render();
+      };
+      if (form.day.value === kept) use();
+      else checkDay(form.day.value, use);
     },
   },
     h("p", { class: "when" }, "Any day or time"),
     h("label", {}, "Day", h("input", { name: "day", type: "date", required: true, min: toYmd(new Date()), value: pick.day })),
+    warning,
     h("label", {}, "Time", h("input", { name: "time", type: "time", required: true, value: pick.own || "" })),
     h("button", { class: "main" }, "Continue"),
     !isHome && h("button", { type: "button", onclick: () => { pick.special = pick.alternate = false; pick.day = ""; render(); } }, "Use the Bus Schedule"));
@@ -683,7 +718,11 @@ function monthView(area) {
     cells.push(timesOn(bus(), ymd, area).length
       ? h("button", {
         type: "button", "aria-pressed": String(pick.day === ymd), "aria-label": longDate(ymd),
-        onclick: () => { pick.day = ymd; render(true); document.getElementById("times").scrollIntoView({ behavior: "smooth" }); },
+        onclick: () => {
+          const use = () => { pick.day = ymd; render(true); document.getElementById("times").scrollIntoView({ behavior: "smooth" }); };
+          if (pick.day === ymd) use();
+          else checkDay(ymd, use);
+        },
       }, String(i))
       : h("span", { class: "off" }, String(i)));
   }
@@ -700,11 +739,10 @@ function timesView(area) {
   const button = (t) => h("button", { type: "button", "aria-label": niceTime(t), onclick: () => { pick.time = t; render(); } }, niceTime(t).slice(0, -3));
   const am = times.filter((t) => t < "12:00"), pm = times.filter((t) => t >= "12:00");
   const holiday = holidayOn(pick.day);
-  const same = store.visits().filter((v) => v.date === pick.day && !pick.key.endsWith(`/${v.id}`));
   return h("section", { class: "card", id: "times" },
     h("h2", {}, longDate(pick.day)),
     holiday && h("p", { class: "note" }, `This is ${holiday}. Check that the bus is running and the office is open.`),
-    same.length > 0 && h("p", { class: "note" }, `You already have a visit this day: ${and(same.map((v) => `${v.doctorName} at ${niceTime(v.time)}`))}.`),
+    sameDayWarning(pick.day),
     h("div", { class: "times" }, am.length > 0 && h("h3", {}, "Morning"), am.map(button), pm.length > 0 && h("h3", {}, "Afternoon"), pm.map(button)));
 }
 
@@ -729,6 +767,7 @@ function confirmVisit(d, o, old) {
   });
   return [
     h("h1", {}, "Is this right?"),
+    sameDayWarning(pick.day),
     h("div", { class: "card" },
       h("p", { class: "when" }, longDate(pick.day), h("br"), niceTime(pick.time)),
       h("p", {}, h("strong", {}, titleOf(d)), h("span", { class: "kind" }, d.specialty), practiceOf(d)),
@@ -785,10 +824,12 @@ function visitPage(id) {
     !past && !noBus(v) && h("section", { class: "card" },
       deskLine(v, true),
       steps.toldBefore && h("p", {}, h("b", {}, "Tell them this visit changed.")),
-      !steps.told && v.special && h("p", {}, "Ask if they are able to take you."),
-      !steps.told && h("p", {}, `They need at least ${bus().notice} hours' notice.`),
-      visitDeskButton(v, steps.told),
-      frontDesk().email && callButton(frontDesk().phone, "Call Front Desk"),
+      !steps.told && !waits(v) && [
+        v.special && h("p", {}, "Ask if they are able to take you."),
+        h("p", {}, `They need at least ${bus().notice} hours' notice.`)],
+      (!tooFar(v) || steps.toldBefore) && [
+        visitDeskButton(v, steps.told),
+        frontDesk().email && callButton(frontDesk().phone, "Call Front Desk")],
       markDesk(v)),
     !past && store.get(v.doctorId) && h("a", { class: "btn", href: officesHref(store.get(v.doctorId), v.id) }, "Change Office"),
     !past && changeTime && h("a", { class: "btn", href: officeHref(changeTime.d, changeTime.o, v.id) }, "Change Day or Time"),
