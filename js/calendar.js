@@ -127,12 +127,12 @@ export function createCalendarLog(storage) {
   const write = (all) => storage.setItem(LOG, JSON.stringify(all));
   const stamp = (v) => [v.date, v.time, v.address, ...(v.patient ? [v.patient] : []), ...(v.reason ? [`for ${v.reason}`] : []), ...(v.special || v.alternate ? ["special"] : []), ...(v.special && !v.alternate && hasRide(v) ? ["ride"] : [])].join("|");
   return {
-    /** It was sent, but only this person can say that it arrived. */
-    sent: (v) => write({ ...read(), [v.id]: { waiting: true, stamp: stamp(v), title: v.doctorName, date: v.date, time: v.time, address: v.address, patient: v.patient || "", reason: v.reason || "" } }),
+    /** arrived: false when this person says that it is not there. */
+    sent: (v, arrived = true) => write({ ...read(), [v.id]: { ...(!arrived && { waiting: true }), stamp: stamp(v), title: v.doctorName, date: v.date, time: v.time, address: v.address, patient: v.patient || "", reason: v.reason || "" } }),
     confirm(id) { const all = read(); if (all[id]) { delete all[id].waiting; write(all); } },
     forget(id) { const all = read(); delete all[id]; write(all); },
-    /** "none", "current", "old" when the visit changed after it was sent, or "waiting" for someone to say that it arrived. */
-    state(v) { const e = read()[v.id]; return !e ? "none" : e.stamp !== stamp(v) ? "old" : e.waiting ? "waiting" : "current"; },
+    /** "none", "current", "old" when the visit changed after it was sent, or "undone" when this person says it is not there. */
+    state(v) { const e = read()[v.id]; return !e ? "none" : e.stamp !== stamp(v) ? "old" : e.waiting ? "undone" : "current"; },
     /** What changed since it was sent, in words. */
     changed(v) {
       const e = read()[v.id] || {};

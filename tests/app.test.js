@@ -201,10 +201,12 @@ test("each phone knows which of its own calendar events are out of date", () => 
   const log = createCalendarLog(memory());
   const now = new Date(2027, 2, 1);
   assert.equal(log.state(visit), "none");
-  log.sent(visit);
-  assert.equal(log.state(visit), "waiting", "sent is not the same as arrived");
+  log.sent(visit, false);
+  assert.equal(log.state(visit), "undone", "marked by hand as not there");
   log.confirm(visit.id);
   assert.equal(log.state(visit), "current");
+  log.sent(visit);
+  assert.equal(log.state(visit), "current", "sent counts as added");
   assert.equal(log.state({ ...visit, time: "11:00" }), "old");
   assert.deepEqual(log.leftovers(() => true, now), []);
   assert.equal(log.leftovers(() => false, now)[0].id, visit.id);
@@ -488,10 +490,10 @@ test("alternate transportation has no out front time, and the calendar notices o
   assert.equal(eventFor(alternate, BUS).title, "Dr. Sample 3:00");
   const kept = {};
   const log = createCalendarLog({ getItem: (k) => kept[k] ?? null, setItem: (k, x) => { kept[k] = x; } });
-  log.sent(v); log.confirm("o");
+  log.sent(v);
   assert.equal(log.state(alternate), "old");
   assert.equal(log.changed(alternate), "bus ride");
-  log.sent({ ...v, special: true }); log.confirm("o");
+  log.sent({ ...v, special: true });
   assert.equal(log.state({ ...alternate, special: true }), "current");
 });
 

@@ -156,11 +156,11 @@ function rideGroups(version, area) {
 
 // ---- Visits (home) ----
 
-/** Runs the calendar shortcut, then asks whether it worked. */
+/** Runs the calendar shortcut. It has proved reliable, so the event counts as added; the visit's own page can add it again or say it was not. */
 function calendarButton(v, label, cls = "btn main") {
   return h("a", {
     class: cls, href: setLink(CONFIG.shortcutName, eventFor(v, bus(), store.settings().visitMinutes)),
-    onclick: () => setTimeout(() => { calendar.sent(v); askAboutCalendar(v); if (route()[0]) location.replace("#/"); else render(); }, 800),
+    onclick: () => setTimeout(() => { nowOnCalendar(v); if (route()[0]) location.replace("#/"); else render(); }, 800),
   }, label);
 }
 /** The front desk only hears about rides up to two months ahead. A later visit waits, unless they already know of a ride for it. */
@@ -173,11 +173,10 @@ const wasFar = (v) => !!v.far || v.date > lastDeskDay(new Date(v.updatedAt)); //
 const nowDue = () => coming().filter((v) => !toldOf(v.id) && wasFar(v));
 const deskEmail = () => rideEmail(frontDesk().email, coming().map((v) => ({ ...v, was: toldOf(v.id) })), untoldCancels(), store.settings().rider, lastDeskDay());
 /**
- * This app cannot see whether an event was added, an email was sent or a call was answered, so the main page asks. Until
+ * This app cannot see whether an email was sent or a call was answered, so the main page asks. Until
  * the answer is yes, it counts as not done. Kept on the phone, because an iPhone may close the app while Mail is open.
- * question: { kind: "email" | "call" | "calendar", visit, added, told: [{ id, name, told, toldFor }], cancelled: [id], removed }, or null.
- * `visit` is the one it is about. `added` is the stamp of that visit when it was sent to the
- * calendar just before; `removed` is a visit this same email took off the calendar.
+ * question: { kind: "email" | "call", visit, told: [{ id, name, told, toldFor }], cancelled: [id], removed }, or null.
+ * `visit` is the one it is about; `removed` is a visit this same email took off the calendar.
  */
 const ASKING = "dr.asking";
 let question = null;
@@ -191,25 +190,29 @@ function ask(what) {
 const tellingOf = (v) => ({ id: v.id, name: v.doctorName, told: stampOf(v), toldFor: v.patient || "" });
 /** The email lists every coming visit, so once it is sent the front desk knows about them all. */
 const askAboutEmail = (more) => ask({ kind: "email", told: coming().map(tellingOf), cancelled: untoldCancels().map((c) => c.id), ...more });
-const askAboutCalendar = (v) => ask({ kind: "calendar", visit: v.id, added: stampOf(v) });
-/** The email opens only once the event is on the calendar, so a yes to the email answers for the calendar as well. */
-function saidYes({ kind, visit, added, removed, told = [], cancelled = [] }) {
+function nowOnCalendar(v) {
+  attempt(() => { calendar.sent(v); return true; });
+  setStep(v, { added: stampOf(v) });
+}
+// Before version 107 the main page also asked about the calendar. A question still open from then is answered here.
+if (question?.added) {
+  const { kind, visit, added } = question;
+  attempt(() => { calendar.confirm(visit); return true; });
+  if (store.get(visit)) setStep({ id: visit }, { added });
+  ask(kind === "calendar" ? null : { ...question, added: undefined });
+}
+function saidYes({ visit, removed, told = [], cancelled = [] }) {
   const requested = told.some((t) => store.get(`steps-${t.id}`)?.told !== t.told);
   if (removed) attempt(() => calendar.forget(removed));
-  if (added) {
-    attempt(() => calendar.confirm(visit));
-    if (store.get(visit)) setStep({ id: visit }, { added });
-  }
   for (const id of cancelled) attempt(() => { if (store.get(id)) setStep({ id }, { told: "", toldFor: "" }); else store.remove(`steps-${id}`); return true; });
   // A visit cancelled since then is one the front desk now expects, so its cancellation still has to be sent.
   for (const { id, name, ...t } of told) setStep({ id }, { ...t, ...(!store.get(id) && { cancelled: name }) });
   ask(null);
-  confirmed = { calendar: !!(added || removed), desk: kind !== "calendar", requested: requested || !cancelled.length, cancelled: cancelled.length > 0, visit };
+  confirmed = { calendar: !!removed, desk: true, requested: requested || !cancelled.length, cancelled: cancelled.length > 0, visit };
 }
 const QUESTIONS = {
   email: ["Did you send the email to the front desk?", "Yes", "Not Yet"],
   call: ["Did you tell the front desk?", "Yes", "Not Yet"],
-  calendar: ["Did the visit go on your calendar?", "Yes", "No"],
 };
 /** Asks for the email once visits come within two months. It stays until the front desk has been told. */
 function dueCard() {
@@ -228,17 +231,10 @@ function askCard() {
   }
   if (!question) return dueCard();
   const [words, yes, no] = QUESTIONS[question.kind];
-  const saidNo = () => {
-    const { kind, visit, added } = question;
-    // Without the email there is nothing yet to say that the event was added.
-    if (kind === "email" && added && store.get(visit)) ask({ kind: "calendar", visit, added });
-    else ask(null);
-    render();
-  };
   return h("section", { class: "card current" },
     h("p", { class: "when" }, words),
     h("button", { class: "main", type: "button", onclick: () => { saidYes(question); render(); } }, yes),
-    h("button", { type: "button", onclick: saidNo }, no));
+    h("button", { type: "button", onclick: () => { ask(null); render(); } }, no));
 }
 /**
  * Tells the front desk by email, or by phone when that is all this place has. With neither, it asks for one first.
@@ -277,16 +273,18 @@ const shortcutButton = () => h("a", { class: `btn ${hasShortcut() ? "" : "main"}
 
 /**
  * Puts a saved visit on the calendar and opens the ride request, in one go. The shortcut does both, because an iPhone
- * does not come back to this app after running one. The email opens only after the event is on the calendar, so a yes to
- * the question about the email confirms both.
+ * does not come back to this app after running one.
  */
 function schedule(v, tellDesk = true) {
   const email = tellDesk && (coming().some((x) => x.id === v.id) || rideToCancel(v)) && frontDesk().email;
   const link = setLink(CONFIG.shortcutName, eventFor(v, bus(), store.settings().visitMinutes),
     email && deskEmail());
-  attempt(() => calendar.sent(v));
-  if (email) askAboutEmail({ visit: v.id, added: stampOf(v) });
-  else askAboutCalendar(v);
+  nowOnCalendar(v);
+  if (email) askAboutEmail({ visit: v.id });
+  else {
+    ask(null);
+    if (tellDesk && !deskDone(v) && !waits(v)) confirmed = { calendar: true, visit: v.id }; // offers to call them next
+  }
   toMain();
   location.href = link;
 }
@@ -336,7 +334,7 @@ const jobLine = (done, yes, no) => h("p", { class: `job ${done ? "yes" : "no"}` 
 /** After a status was switched by hand, the main page does not go on asking about, or repeating, what it now says. */
 function switched(v) {
   confirmed = null;
-  if (question?.visit === v.id && calendarDone(v) && (question.kind === "calendar" || deskDone(v) || waits(v))) ask(null);
+  if (question?.visit === v.id && (deskDone(v) || waits(v))) ask(null);
   render(true);
 }
 /** The other phone may have added the visit, and then only a change makes this phone's calendar out of date. */
@@ -359,7 +357,7 @@ function deskLine(v, still = false) {
 const markButton = (done, word, onclick) => h("button", { type: "button", onclick }, `Mark ${word.replace(/(?=\S+$)/, done ? "as Not " : "as ")}`);
 const markCalendar = (v) => markButton(calendarDone(v), "Calendar Updated", () => {
   const done = !calendarDone(v);
-  attempt(() => { calendar.sent(v); if (done) calendar.confirm(v.id); return true; });
+  attempt(() => { calendar.sent(v, done); return true; });
   setStep(v, { added: done ? stampOf(v) : "" });
   switched(v);
 });
@@ -443,7 +441,7 @@ const pastVisits = (list) => list.length > 0 && h("details", { open: pastOpen, o
 /** The other phone may have added it, and then this phone's own calendar has nothing to say. */
 function calendarLabel(v) {
   if (calendar.state(v) === "old") return ["Update Calendar"];
-  return calendar.state(v) !== "waiting" && stepsOf(v).added ? ["Add to Calendar Again", "btn"] : ["Add to Calendar"];
+  return calendar.state(v) !== "undone" && stepsOf(v).added ? ["Add to Calendar Again", "btn"] : ["Add to Calendar"];
 }
 
 /** Cancels a visit, takes it off this phone's calendar, and opens the email if the front desk expects it. */
@@ -830,7 +828,7 @@ function visitPage(id) {
       h("details", {}, h("summary", { class: "back" }, "It Didn't Work"),
         h("p", {}, "The calendar button needs a shortcut that is added once on this phone. ", h("a", { href: "#/settings" }, "Set it up in Settings"), "."),
         h("p", {}, "Or add this visit from a calendar file:"),
-        h("button", { type: "button", onclick: () => { download("doctor-visit.ics", "text/calendar", icsFor(v, eventFor(v, bus(), store.settings().visitMinutes))); calendar.sent(v); askAboutCalendar(v); go("#/"); } }, "Open a Calendar File"))),
+        h("button", { type: "button", onclick: () => { download("doctor-visit.ics", "text/calendar", icsFor(v, eventFor(v, bus(), store.settings().visitMinutes))); nowOnCalendar(v); go("#/"); } }, "Open a Calendar File"))),
     !past && rideToCancel(v) && h("section", { class: "card" },
       deskLine(v, true),
       h("p", {}, h("b", {}, "Tell them to cancel the ride.")),
