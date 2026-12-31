@@ -656,36 +656,51 @@ function checkDay(day, then) {
 
 /** Any day and time, for a visit outside the bus schedule or at home. */
 function ownTimeForm(isHome, area) {
-  const kept = pick.day; // a day that was already chosen needs no second question
-  const warning = h("div", {}, sameDayWarning(pick.day));
+  let settled = pick.day; // the day that is fine to use: the visit's own, one without another visit, or one kept anyway
+  const day = h("input", { name: "day", type: "date", required: true, min: toYmd(new Date()), value: pick.day });
+  const time = h("input", { name: "time", type: "time", required: true, value: pick.own || "" });
+  const warning = h("div", {});
+  const rest = h("div", {}, h("label", {}, "Time", time), h("button", { class: "main" }, "Continue"));
+  /** The time is only asked for once the day is settled, so that a warning always comes first. */
+  const show = () => {
+    const open = !!day.value && day.value !== settled;
+    warning.replaceChildren(...[sameDayWarning(day.value), open && [
+      h("button", { class: "main", type: "button", onclick: () => { day.value = pick.day = ""; show(); day.focus(); } }, "Pick Another Day"),
+      h("button", { class: "stop", type: "button", onclick: () => { settled = day.value; show(); } }, "Use This Day Anyway")]].flat().filter(Boolean));
+    rest.hidden = !day.value || open;
+  };
   const form = h("form", {
     class: "card",
-    oninput: () => { if (form.day.value !== pick.day) warning.replaceChildren(sameDayWarning(form.day.value) || ""); pick.day = form.day.value; pick.own = form.time.value; form.time.setCustomValidity(""); },
+    oninput: () => {
+      if (day.value && !sameDay(day.value).length) settled = day.value;
+      pick.day = day.value;
+      pick.own = time.value;
+      time.setCustomValidity("");
+      show();
+      if (day.value && day.value !== settled) day.parentElement.scrollIntoView({ behavior: "smooth", block: "start" }); // brings all of the warning on screen
+    },
     onsubmit: (e) => {
       e.preventDefault();
-      if (toDate(form.day.value, form.time.value) < new Date()) {
-        form.time.setCustomValidity("Pick a time that has not passed.");
-        form.time.reportValidity();
+      if (day.value !== settled) return;
+      if (toDate(day.value, time.value) < new Date()) {
+        time.setCustomValidity("Pick a time that has not passed.");
+        time.reportValidity();
         return;
       }
-      const use = () => {
-        pick.day = form.day.value;
-        pick.time = form.time.value;
-        // A time the bus makes anyway, with enough notice, is a regular ride.
-        const notice = toDate(pick.day, pick.time) - new Date() >= bus().notice * 3600e3;
-        pick.special = !isHome && !(notice && busCanMake(area, { date: pick.day, time: pick.time }));
-        render();
-      };
-      if (form.day.value === kept) use();
-      else checkDay(form.day.value, use);
+      pick.day = day.value;
+      pick.time = time.value;
+      // A time the bus makes anyway, with enough notice, is a regular ride.
+      const notice = toDate(pick.day, pick.time) - new Date() >= bus().notice * 3600e3;
+      pick.special = !isHome && !(notice && busCanMake(area, { date: pick.day, time: pick.time }));
+      render();
     },
   },
     h("p", { class: "when" }, "Any day or time"),
-    h("label", {}, "Day", h("input", { name: "day", type: "date", required: true, min: toYmd(new Date()), value: pick.day })),
+    h("label", {}, "Day", day),
     warning,
-    h("label", {}, "Time", h("input", { name: "time", type: "time", required: true, value: pick.own || "" })),
-    h("button", { class: "main" }, "Continue"),
+    rest,
     !isHome && h("button", { type: "button", onclick: () => { pick.special = pick.alternate = false; pick.day = ""; render(); } }, "Use the Bus Schedule"));
+  show();
   return form;
 }
 

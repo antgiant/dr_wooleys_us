@@ -51,7 +51,7 @@ main:focus-visible { outline: none; box-shadow: none; }
 a.card { display: block; color: inherit; text-decoration: none; border: 2px solid transparent; }
 .open { display: block; color: inherit; text-decoration: none; } .open > :first-child { margin-top: 0; }
 a.card:active { border-color: var(--go); }
-.card { scroll-margin-top: 1rem; }
+.card, .card label { scroll-margin-top: calc(1rem + env(safe-area-inset-top)); }
 .card strong { display: block; font-size: 1.4rem; line-height: 1.3; }
 .kind { display: block; margin: .15rem 0; font-size: 1.3rem; font-weight: 600; line-height: 1.3; }
 .open-hours { margin: .6rem 0; font-size: 1.25rem; line-height: 1.35; } .open-hours > * { display: block; } .closed { color: var(--stop); font-weight: 700; }
