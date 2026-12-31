@@ -169,7 +169,8 @@ const waits = (v) => !noBus(v) && tooFar(v) && !store.get(`steps-${v.id}`)?.told
 /** The coming visits that need the bus and that the front desk should hear about now. A later one is among them only when it changed since they were told. */
 const coming = () => store.visits().filter((v) => !isPast(v) && !noBus(v) && !waits(v) && !(tooFar(v) && stepsOf(v).told));
 /** Visits that were too far off when they were saved and have come within two months since, so nobody has been asked about them yet. */
-const nowDue = () => coming().filter((v) => !toldOf(v.id) && v.date > lastDeskDay(new Date(v.updatedAt)));
+const wasFar = (v) => !!v.far || v.date > lastDeskDay(new Date(v.updatedAt)); // `far` remembers it when only the notes were saved since
+const nowDue = () => coming().filter((v) => !toldOf(v.id) && wasFar(v));
 const deskEmail = () => rideEmail(frontDesk().email, coming().map((v) => ({ ...v, was: toldOf(v.id) })), untoldCancels(), store.settings().rider, lastDeskDay());
 /**
  * This app cannot see whether an event was added, an email was sent or a call was answered, so the main page asks. Until
@@ -770,12 +771,13 @@ function confirmVisit(d, o, old) {
   const undo = () => { pick.time = ""; render(); };
   pick.patient ??= old?.patient ?? usualPatient();
   pick.alternate ??= !!old?.alternate;
+  pick.notes ??= old?.notes ?? "";
   const save = () => attempt(() => {
     const patient = pick.patient.trim();
     if (patient && patient !== store.settings().patient) saveSettings({ patient });
     const v = store.put({
       id: old?.id || newId(), kind: "visit", doctorId: d.id, doctorName: titleOf(d), practice: practiceOf(d), specialty: d.specialty, address: o.address, phone: o.phone,
-      date: pick.day, time: pick.time, patient, ...(!atHome(o) && pick.alternate && { alternate: true }), ...(pick.special && { special: true, ride: old?.ride }),
+      date: pick.day, time: pick.time, patient, notes: pick.notes.trim(), ...(!atHome(o) && pick.alternate && { alternate: true }), ...(pick.special && { special: true, ride: old?.ride }),
     });
     pick = {};
     afterSaving(v);
@@ -793,6 +795,7 @@ function confirmVisit(d, o, old) {
         h("span", { class: "box", "aria-hidden": "true" }, "✓"), "Alternate transportation")),
     h("label", {}, "Who is this visit for?",
       h("input", { name: "patient", autocomplete: "off", autocapitalize: "words", value: pick.patient, oninput: (e) => { pick.patient = e.target.value; } })),
+    notesField(pick.notes, (e) => { pick.notes = e.target.value; }),
     h("button", {
       class: "main", type: "button", onclick: () => (old && !old.alternate && pick.alternate ? askRide(old.id, save) : save()),
     }, "Yes, Save This Visit"),
@@ -822,6 +825,7 @@ function visitPage(id) {
       !past && readyLine(v),
       numberButton(v.phone, v.doctorName),
       office?.phone2 && !samePhone(office.phone2, v.phone) && numberButton(office.phone2, v.doctorName)),
+    v.notes && h("section", { class: "card" }, h("h2", {}, "Notes"), h("p", { class: "address kind" }, v.notes)),
     !past && h("section", { class: "card" },
       calendarLine(v, true),
       inCalendar === "old" && h("p", {}, `The ${calendar.changed(v)} changed. Tap to fix your calendar.`),
@@ -850,10 +854,29 @@ function visitPage(id) {
     !past && changeTime && h("a", { class: "btn", href: officeHref(changeTime.d, changeTime.o, v.id) }, "Change Day or Time"),
     !past && !atHome(v) && h("section", { class: "card" }, v.alternate && alternateLine(v), alternateButton(v)),
     !past && h("a", { class: "btn", href: `#/name/${id}` }, v.patient ? "Change Name" : "Add Name"),
+    h("a", { class: "btn", href: `#/notes/${id}` }, v.notes ? "Change Notes" : "Add Notes"),
     past
       ? deleteButton(v, () => location.replace("#/"))
       : h("a", { class: "btn stop", href: `#/cancel/${id}` }, "Cancel This Visit"),
   ];
+}
+
+/** Notes are optional and only for the people who share this list: they are not in the calendar, the front desk email or the text to a driver. */
+const notesField = (value = "", oninput) => h("label", {}, "Notes", optional(), h("textarea", { name: "notes", rows: 4, maxlength: 2000, autocapitalize: "sentences", value, oninput }));
+function notesPage(id) {
+  const v = store.get(id);
+  if (!v) return home();
+  const form = h("form", {
+    onsubmit: (e) => {
+      e.preventDefault();
+      const notes = form.notes.value.trim();
+      const leave = () => location.replace(`#/visit/${id}`);
+      if (notes === (v.notes || "")) return leave();
+      if (changedSince(v)) return;
+      if (attempt(() => store.put({ ...v, notes, ...(wasFar(v) && { far: true }) }))) leave();
+    },
+  }, notesField(v.notes), h("button", { class: "main" }, "Save"));
+  return [back(`#/visit/${id}`), h("h1", {}, v.doctorName), h("p", { class: "under" }, longDate(v.date), h("br"), niceTime(v.time)), form];
 }
 
 /** Who a saved visit is for. */
@@ -1674,7 +1697,7 @@ function schedulePage(id, index) {
 
 /** What the current page edits: { id, label }, or null for pages that only show things. */
 function editing([a, b, c, d, e]) {
-  const visitId = a === "cancel" || a === "name" ? b : a === "schedule" ? (b === "doctor" ? e : b === "offices" ? d : "") : "";
+  const visitId = a === "cancel" || a === "name" || a === "notes" ? b : a === "schedule" ? (b === "doctor" ? e : b === "offices" ? d : "") : "";
   const r = visitId ? store.get(visitId)
     : ["doctor", "medicine", "pharmacy"].includes(a) && b !== "new" ? store.get(b) : a === "schedules" && b && b !== "new" ? store.schedules().find((s) => s.id === b) : null;
   return r ? { id: r.id, label: r.kind === "visit" ? `the ${r.doctorName} visit` : titleOf(r) } : null;
@@ -1794,7 +1817,7 @@ function render(stay = false) {
   if (!target && gate) letGo();
   const page = (target && holdEditor(target)) || (a === "schedule" ? (b === "kind" ? chooseDoctor(c) : b === "doctor" ? chooseTime(c, d, e) : b === "offices" ? chooseOffice(c, d) : specialties())
     : a === "visit" ? visitPage(b) : a === "doctors" ? (b ? doctorDetails(b) : doctors()) : a === "import" ? importPage(b) : a === "doctor" ? doctorPage(b) : a === "settings" ? settings() : a === "join" ? joinPage(b)
-      : a === "schedules" ? (b ? schedulePage(b, c) : schedules()) : a === "finish" ? finishPage(b) : a === "rx" ? (!CONFIG.prescriptions ? rxPage() : b === "medicine" ? medicineDetails(c) : b === "pharmacy" ? pharmacyDetails(c) : rxPage()) : a === "medicine" ? (CONFIG.prescriptions ? medicinePage(b, c) : rxPage()) : a === "pharmacy" ? pharmacyPage(b) : a === "desk" ? deskPage(b) : a === "cancel" ? cancelPage(b) : a === "name" ? namePage(b) : home());
+      : a === "schedules" ? (b ? schedulePage(b, c) : schedules()) : a === "finish" ? finishPage(b) : a === "rx" ? (!CONFIG.prescriptions ? rxPage() : b === "medicine" ? medicineDetails(c) : b === "pharmacy" ? pharmacyDetails(c) : rxPage()) : a === "medicine" ? (CONFIG.prescriptions ? medicinePage(b, c) : rxPage()) : a === "pharmacy" ? pharmacyPage(b) : a === "desk" ? deskPage(b) : a === "cancel" ? cancelPage(b) : a === "name" ? namePage(b) : a === "notes" ? notesPage(b) : home());
   view.replaceChildren(...page.flat(Infinity).filter(Boolean), ...(a ? [doneButton()] : []));
   const tab = a === "import" && b === "rx" ? "#/rx" : ["doctors", "doctor", "import"].includes(a) ? "#/doctors" : ["rx", "medicine", "pharmacy"].includes(a) ? "#/rx" : a === "settings" || a === "join" || a === "schedules" ? "#/settings" : "#/";
   document.querySelectorAll("#tabs a").forEach((el) => (el.getAttribute("href") === tab ? el.setAttribute("aria-current", "page") : el.removeAttribute("aria-current")));
