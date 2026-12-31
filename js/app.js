@@ -85,24 +85,32 @@ const SPECIAL = "|special ride"; // ends the stamp of a visit outside the bus sc
 const stampOf = (v) => `${v.date}|${v.time}|${v.address}${v.special || v.alternate ? SPECIAL : ""}`;
 const stepsOf = (v) => {
   const s = store.get(`steps-${v.id}`);
-  const told = s?.told === stampOf(v); // who it is for changes nothing for the front desk
-  return { told, toldBefore: !!s?.told && !told, added: s?.added === stampOf(v) };
+  const known = !!toldOf(v.id);
+  const told = known && s.told === stampOf(v); // who it is for changes nothing for the front desk
+  return { told, toldBefore: known && !told, added: s?.added === stampOf(v) };
 };
-const setStep = (v, change) => attempt(() => store.put({ ...store.get(`steps-${v.id}`), id: `steps-${v.id}`, kind: "steps", ...change }));
-/** What the front desk was last told about a visit: { date, time, address, patient, special }, or null. */
+const setStep = (v, change) => attempt(() => {
+  const s = store.get(`steps-${v.id}`);
+  return store.put({ ...s, id: `steps-${v.id}`, kind: "steps", ...(s?.told && { toldAt: toldAt(s) }), ...(change.told && { toldAt: Date.now() }), ...change });
+});
+const toldAt = (steps) => steps.toldAt ?? steps.updatedAt; // records from before version 109 have only the second
+/**
+ * What the front desk was last told about a visit: { date, time, address, patient, special }, or null. Telling them more
+ * than two months ahead does not count: they have to be asked again once it is within two months.
+ */
 function toldOf(id) {
   const steps = store.get(`steps-${id}`);
   const told = steps?.told || "";
   const special = told.endsWith(SPECIAL);
   const [date, time, ...address] = (special ? told.slice(0, -SPECIAL.length) : told).split("|");
-  return date ? { date, time, address: address.join("|"), patient: steps.toldFor, special } : null;
+  return date && date <= lastDeskDay(new Date(toldAt(steps))) ? { date, time, address: address.join("|"), patient: steps.toldFor, special } : null;
 }
 /** Removes a visit. If the front desk still expects it, its steps record stays to say that it was cancelled. */
 const removeVisit = (id) => attempt(() => {
   const v = store.get(id);
   const was = toldOf(id);
   store.remove(id);
-  if (v && was && !isPast(was)) store.put({ ...store.get(`steps-${id}`), cancelled: v.doctorName });
+  if (v && was && !isPast(was)) setStep({ id }, { cancelled: v.doctorName });
   else store.remove(`steps-${id}`);
   return true;
 });
@@ -163,11 +171,11 @@ function calendarButton(v, label, cls = "btn main") {
     onclick: () => setTimeout(() => { nowOnCalendar(v); if (route()[0]) location.replace("#/"); else render(); }, 800),
   }, label);
 }
-/** The front desk only hears about rides up to two months ahead. A later visit waits, unless they already know of a ride for it. */
+/** The front desk only hears about rides up to two months ahead. A later visit waits, unless it was moved there from a day they expect. */
 const tooFar = (v) => v.date > lastDeskDay();
-const waits = (v) => !noBus(v) && tooFar(v) && !store.get(`steps-${v.id}`)?.told;
-/** The coming visits that need the bus and that the front desk should hear about now. A later one is among them only when it changed since they were told. */
-const coming = () => store.visits().filter((v) => !isPast(v) && !noBus(v) && !waits(v) && !(tooFar(v) && stepsOf(v).told));
+const waits = (v) => !noBus(v) && tooFar(v) && !toldOf(v.id);
+/** The coming visits that need the bus and that the front desk should hear about now. A later one is among them only when they still expect it on an earlier day. */
+const coming = () => store.visits().filter((v) => !isPast(v) && !noBus(v) && !waits(v));
 /** Visits that were too far off when they were saved and have come within two months since, so nobody has been asked about them yet. */
 const wasFar = (v) => !!v.far || v.date > lastDeskDay(new Date(v.updatedAt)); // `far` remembers it when only the notes, the name or the reason were saved since
 const nowDue = () => coming().filter((v) => !toldOf(v.id) && wasFar(v));
@@ -839,7 +847,7 @@ function visitPage(id) {
       (!tooFar(v) || steps.toldBefore) && [
         visitDeskButton(v, steps.told),
         frontDesk().email && callButton(frontDesk().phone, "Call Front Desk")],
-      markDesk(v)),
+      !waits(v) && markDesk(v)),
     !past && store.get(v.doctorId) && h("a", { class: "btn", href: officesHref(store.get(v.doctorId), v.id) }, "Change Office"),
     !past && changeTime && h("a", { class: "btn", href: officeHref(changeTime.d, changeTime.o, v.id) }, "Change Day or Time"),
     !past && !atHome(v) && h("section", { class: "card" }, v.alternate && alternateLine(v), alternateButton(v)),

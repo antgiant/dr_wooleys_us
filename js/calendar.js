@@ -65,7 +65,7 @@ export function firstDeskDay(ymd) {
 /**
  * The email to the front desk, with every visit in the next two months for everyone in order of date. It opens in the mail app and can only be plain text. What is new since they were last
  * told has a heading of its own right above it, and so does a visit that the regular bus cannot make.
- * A later one is there only if it changed or was cancelled after they were told. until: the last day of those two months.
+ * A later one is there only if it was moved from a day on which they still expect it. until: the last day of those two months.
  * Who a visit is for is not a change for them, so it never gives a heading.
  * visit.was and cancelled[].was: what they were last told, { date, time, address, patient, special }; no `was` for a new visit.
  */
