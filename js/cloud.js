@@ -534,7 +534,7 @@ export function createCloud(lists, onStatus, { net = (...a) => fetch(...a), toke
     /** Stops sharing on this device. The folders and everything on this device stay. */
     async disconnect() {
       lists.setFolder("", null);
-      for (const l of lists.lists()) if (l.id) lists.dropList(l.id);
+      for (const l of lists.lists()) if (l.id) { if (l.role === "read") lists.dropList(l.id); else lists.setFolder(l.id, null); }
       seen.clear();
       clearTimeout(timer);
       try { await (await msApp()).clearCache(); } catch { /* already gone */ }

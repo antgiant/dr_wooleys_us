@@ -183,7 +183,7 @@ export function createLists(storage, { facilities = () => [] } = {}) {
     lists: () => [{ id: "", name: "", folder: mainFolder(), role: roleOf("") }, ...others],
     open: openList,
     setFolder(id, folder) {
-      if (id) return saveOthers(others.map((l) => (l.id === id ? { ...l, folder, role: folder.role || l.role } : l)));
+      if (id) return saveOthers(others.map((l) => (l.id === id ? { ...l, folder, role: folder?.role || l.role } : l)));
       if (folder) storage.setItem(FOLDER, JSON.stringify(folder)); else storage.removeItem(FOLDER);
       return undefined;
     },
@@ -193,7 +193,7 @@ export function createLists(storage, { facilities = () => [] } = {}) {
     },
     addList({ folder, name = "", role = "write" }) {
       const id = listIdOf(folder);
-      if (!others.some((l) => l.id === id)) saveOthers([...others, { id, name, folder, role }]);
+      saveOthers(others.some((l) => l.id === id) ? others.map((l) => (l.id === id ? { ...l, folder, role, name: name || l.name } : l)) : [...others, { id, name, folder, role }]);
       return id;
     },
     /** Takes a list off this device. Everyone else keeps it. */

@@ -33,12 +33,12 @@ export function csv(line) {
   return out;
 }
 
-const KEEP = /^(?:LLC|PLLC|PA|PC|PL|LLP|LP|MD|DO|DPM|DDS|DMD|OD|DC|NP|ARNP|APRN|PT|OT|AU|ENT|USA|US|FL|UF|USF|VA|II|III|IV|N|S|E|W|NE|NW|SE|SW|SR|CR|HCA|ER|MRI|CVS|PO)$/;
+const KEEP = /^(?:LLC|PLLC|PA|PC|PL|LLP|LP|MD|DO|DPM|DDS|DMD|OD|DC|NP|ARNP|APRN|AU|ENT|USA|US|FL|UF|USF|VA|II|III|IV|N|S|E|W|NE|NW|SE|SW|SR|CR|HCA|ER|MRI|CVS|PO)$/;
 const LOW = /^(?:of|and|the|for|at|in|on|by)$/;
 /** The registry is mostly in capitals. */
 export const nice = (text) => text.trim().replace(/\s+/g, " ").split(" ").map((w, i) => {
   const bare = w.replace(/[^A-Za-z]/g, "");
-  if (KEEP.test(bare.toUpperCase()) && !(i && bare.toUpperCase() === "PA" && false)) return w.toUpperCase();
+  if (KEEP.test(bare.toUpperCase())) return w.toUpperCase();
   const low = w.toLowerCase();
   if (i && LOW.test(low)) return low;
   return low.replace(/(^|[-'/.(&])([a-z])/g, (_, a, b) => a + b.toUpperCase()).replace(/^Mc([a-z])/, (_, b) => `Mc${b.toUpperCase()}`).replace(/'S\b/, "'s");
@@ -70,7 +70,9 @@ export function readProvider(r, col, state) {
     const d = degree(get("Provider Credential Text"));
     if (d) name += `, ${d}`;
   } else {
-    name = nice(get("Provider Other Organization Name") || get("Provider Organization Name (Legal Business Name)"));
+    const other = get("Provider Other Organization Name"); // what it goes by, when that was given
+    name = nice((/^<.*>$/.test(other) ? "" : other) || get("Provider Organization Name (Legal Business Name)"));
+    if (/^<.*>$/.test(name)) return null;
   }
   if (!name) return null;
   const p = "Provider Business Practice Location Address";
