@@ -17,6 +17,8 @@ const COPIED = ["doctor", "pharmacy", "schedule", "desk"]; // kinds that are not
 export const sameFolder = (a, b) => !!a && !!b && a.itemId.toLowerCase() === b.itemId.toLowerCase();
 /** The same folder has the same id on every phone. */
 export const listIdOf = (folder) => folder.itemId.toLowerCase().replace(/[^a-z0-9]/g, "");
+/** Records that show a list is really being used, unlike a setting or a copy of a schedule. */
+const isOwn = (r) => !r.deleted && !["settings", "setting", "schedule", "desk", "member", "list"].includes(r.kind);
 const contentOf = ({ updatedAt, ...r }) => JSON.stringify(Object.entries(r).sort(([a], [b]) => (a < b ? -1 : 1)));
 
 export function createLists(storage, { facilities = () => [] } = {}) {
@@ -39,13 +41,15 @@ export function createLists(storage, { facilities = () => [] } = {}) {
   const stores = () => ids().map(openList);
   const main = () => openList("");
   const canWrite = (id) => roleOf(id) !== "read";
-  const mainInUse = () => !!mainFolder() || !!storage.getItem(LOCAL) || Object.values(main().all()).some((r) => !r.deleted);
+  const mainInUse = () => !!mainFolder() || !!storage.getItem(LOCAL) || Object.values(main().all()).some(isOwn);
+  /** Where something without a person goes to be looked up: the family's list, unless this phone only has other people's. */
+  const near = (who) => listFor(who) || (mainInUse() || !others.length ? "" : others[0].id);
   const holding = (id) => ids().filter((l) => openList(l).get(id));
   const saveOthers = (next) => { storage.setItem(LISTS, JSON.stringify(next)); others = next; };
   /** One of each, the first list's own version first. */
   const together = (kind, order) => {
     const found = new Map();
-    for (const s of stores()) for (const r of s[kind]()) if (!found.has(r.id)) found.set(r.id, r);
+    for (const s of kind === "schedules" ? ids().filter((l) => l || !near("")).map(openList) : stores()) for (const r of s[kind]()) if (!found.has(r.id)) found.set(r.id, r);
     return order ? [...found.values()].sort(order) : [...found.values()];
   };
   /** The list a person is in. Someone with a list of their own is always there. */
@@ -105,9 +109,9 @@ export function createLists(storage, { facilities = () => [] } = {}) {
     schedules: () => together("schedules", (a, b) => a.name.localeCompare(b.name)),
     get(id) { for (const s of stores()) { const r = s.get(id); if (r) return r; } return undefined; },
     /** A person's bus schedule, or the family's. */
-    schedule: (who) => openList(listFor(who)).schedule(who),
-    settings: (who) => openList(listFor(who)).settings(),
-    saveSettings: (change, who) => openList(listFor(who)).saveSettings(change),
+    schedule: (who) => openList(near(who)).schedule(who),
+    settings: (who) => openList(near(who)).settings(),
+    saveSettings: (change, who) => { if (canWrite(near(who))) openList(near(who)).saveSettings(change); },
     frontDesk(scheduleId, who) {
       for (const l of [listFor(who), ...ids()]) { const desk = openList(l).frontDesk(scheduleId); if (desk.phone || desk.email) return desk; }
       return { phone: "", email: "" };
@@ -138,7 +142,7 @@ export function createLists(storage, { facilities = () => [] } = {}) {
     reload() { others = read(LISTS, []); stores().forEach((s) => s.reload()); },
     onChange(fn) { listeners.add(fn); },
     deviceId: () => main().deviceId(),
-    isEmpty: () => stores().every((s) => !Object.values(s.all()).some((r) => !["settings", "setting"].includes(r.kind))),
+    isEmpty: () => stores().every((s) => !Object.values(s.all()).some(isOwn)),
 
     // ---- People ----
     /** Everyone with visits or added by hand: [{ name, list, shared, canEdit }]. */

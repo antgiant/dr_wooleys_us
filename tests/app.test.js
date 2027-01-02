@@ -184,7 +184,7 @@ test("starting a list reuses the folder, or makes it once", async () => {
   const item = { id: "F", parentReference: { driveId: "D" }, webUrl: "https://onedrive.live.com/x", folder: {} };
   let made = 0;
   const none = async (url, init) => (init.method === "POST" ? (made++, reply(item, 201)) : reply({}, 404));
-  assert.deepEqual(await startFolder(none, "t"), { driveId: "D", itemId: "F", url: item.webUrl, mine: true });
+  assert.deepEqual(await startFolder(none, "t"), { driveId: "D", itemId: "F", url: item.webUrl, mine: true, isNew: true });
   await startFolder(async (url, init) => { assert.notEqual(init.method, "POST"); return reply(item); }, "t");
   assert.equal(made, 1);
 });

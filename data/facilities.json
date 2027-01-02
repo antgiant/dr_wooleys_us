@@ -1,0 +1,189 @@
+{
+ "app": "doctor-visits-facilities",
+ "version": 1,
+ "facilities": [
+  {
+   "id": "schedule-default",
+   "name": "Cascade Heights",
+   "notice": 24,
+   "wait": 60,
+   "versions": [
+    {
+     "from": "2026-07-30",
+     "rides": [
+      {
+       "days": [
+        1
+       ],
+       "first": "09:00",
+       "last": "15:00",
+       "areas": [
+        "Longwood",
+        "Altamonte Springs"
+       ]
+      },
+      {
+       "days": [
+        1
+       ],
+       "first": "09:00",
+       "last": "14:30",
+       "areas": [
+        "Sanford",
+        "Lake Mary",
+        "Winter Springs",
+        "Tuskawilla / Red Bug"
+       ]
+      },
+      {
+       "days": [
+        1
+       ],
+       "first": "09:00",
+       "last": "14:00",
+       "areas": [
+        "Oviedo"
+       ]
+      },
+      {
+       "days": [
+        3
+       ],
+       "first": "09:00",
+       "last": "15:00",
+       "areas": [
+        "Longwood",
+        "Altamonte Springs"
+       ]
+      },
+      {
+       "days": [
+        3
+       ],
+       "first": "09:00",
+       "last": "14:30",
+       "areas": [
+        "Winter Park",
+        "Maitland",
+        "Lake Mary",
+        "Orlando"
+       ]
+      },
+      {
+       "days": [
+        4
+       ],
+       "first": "09:00",
+       "last": "15:00",
+       "areas": [
+        "Longwood",
+        "Altamonte Springs"
+       ]
+      },
+      {
+       "days": [
+        4
+       ],
+       "first": "09:00",
+       "last": "14:30",
+       "areas": [
+        "Winter Park",
+        "Maitland",
+        "Apopka",
+        "Orlando"
+       ]
+      }
+     ]
+    },
+    {
+     "from": "2027-01-01",
+     "rides": [
+      {
+       "days": [
+        1
+       ],
+       "first": "09:00",
+       "last": "14:00",
+       "areas": [
+        "Longwood",
+        "Altamonte Springs"
+       ]
+      },
+      {
+       "days": [
+        1
+       ],
+       "first": "09:00",
+       "last": "14:00",
+       "areas": [
+        "Sanford",
+        "Lake Mary",
+        "Winter Springs",
+        "Tuskawilla / Red Bug"
+       ]
+      },
+      {
+       "days": [
+        1
+       ],
+       "first": "09:00",
+       "last": "14:00",
+       "areas": [
+        "Oviedo"
+       ]
+      },
+      {
+       "days": [
+        3
+       ],
+       "first": "09:00",
+       "last": "14:00",
+       "areas": [
+        "Longwood",
+        "Altamonte Springs"
+       ]
+      },
+      {
+       "days": [
+        3
+       ],
+       "first": "09:00",
+       "last": "14:00",
+       "areas": [
+        "Winter Park",
+        "Maitland",
+        "Lake Mary",
+        "Orlando"
+       ]
+      },
+      {
+       "days": [
+        4
+       ],
+       "first": "09:00",
+       "last": "14:00",
+       "areas": [
+        "Longwood",
+        "Altamonte Springs"
+       ]
+      },
+      {
+       "days": [
+        4
+       ],
+       "first": "09:00",
+       "last": "14:00",
+       "areas": [
+        "Winter Park",
+        "Maitland",
+        "Apopka",
+        "Orlando"
+       ]
+      }
+     ]
+    }
+   ],
+   "updated": "2027-01-01"
+  }
+ ]
+}
