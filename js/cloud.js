@@ -6,14 +6,18 @@
  * to their own OneDrive with it, or with a sharing link copied from OneDrive. Microsoft no longer lets an app list the
  * folders shared with a personal account, so there is nothing to pick from.
  *
+ * Someone whose visits are shared with other people has a folder of their own (see lists.js), so that OneDrive itself keeps
+ * everyone else's visits from them. A person's own OneDrive also has a small file that says which lists they use, which is how
+ * a new phone finds them all after signing in.
+ *
  * Every device writes one file of its own (visits-<device>.json) and reads everyone else's, then merges them
  * record by record. Two devices can never overwrite each other's file.
  */
 import { CONFIG } from "./config.js";
-import { exportText, parseExport } from "./store.js";
+import { exportText, parseExport, slug } from "./store.js";
+import { listIdOf, sameFolder } from "./lists.js";
 
-const FOLDER_KEY = "dr.folder"; // { driveId, itemId, url, mine }: the folder this device shares through
-const PENDING = "dr.pending"; // what to do once a sign-in finishes: { link } or { invite } to join a folder, {} to start one
+const PENDING = "dr.pending"; // what to do once a sign-in finishes: { link } or { invite } to join a folder, { offered: id } for one the family has, {} to find or start one
 const AUTO = "dr.autoSignIn"; // when an automatic sign-in was last tried, so a failure cannot loop
 const AUTO_MS = 600e3;
 const ACCOUNT = "dr.account"; // the address this phone signs in with, so that signing back in needs no typing
@@ -24,6 +28,7 @@ const HANDOFF = "dr.signIn"; // the sign-in's own notes, kept while Microsoft's 
 const POLL_MS = 60e3;
 const GRAPH = "https://graph.microsoft.com/v1.0";
 const FOLDER = "Doctor Visits";
+const MY_LISTS = "Doctor Visits Settings/my-lists.json";
 const isOurs = (name) => /^visits-[a-z0-9]+\.json$/.test(name);
 
 export const authError = () => Object.assign(new Error("Please sign in again."), { auth: true });
@@ -59,19 +64,69 @@ export function oneDriveFiles(fetchFn, getToken, folder) {
   };
 }
 
+const itemUrl = (folder) => `${GRAPH}/drives/${encodeURIComponent(folder.driveId)}/items/${encodeURIComponent(folder.itemId)}`;
 const asFolder = (item, mine) => ({ driveId: item.parentReference.driveId, itemId: item.id, url: item.webUrl, mine });
 
-/** Finds this person's own Doctor Visits folder, or makes it. */
+/** Makes a folder in this person's own OneDrive. */
+async function makeFolder(fetchFn, token, name, conflict) {
+  const made = await call(fetchFn, token, `${GRAPH}/me/drive/root/children`, {
+    method: "POST", headers: JSON_TYPE, body: JSON.stringify({ name, folder: {}, "@microsoft.graph.conflictBehavior": conflict }),
+  });
+  return asFolder(await made.json(), true);
+}
+/** Finds this person's own Doctor Visits folder, or makes it. `isNew` says that it was made just now. */
 export async function startFolder(fetchFn, token) {
   try {
     return asFolder(await (await call(fetchFn, token, `${GRAPH}/me/drive/root:/${encodeURIComponent(FOLDER)}`)).json(), true);
   } catch (e) {
     if (e.status !== 404) throw e;
   }
-  const made = await call(fetchFn, token, `${GRAPH}/me/drive/root/children`, {
-    method: "POST", headers: JSON_TYPE, body: JSON.stringify({ name: FOLDER, folder: {}, "@microsoft.graph.conflictBehavior": "fail" }),
-  });
-  return asFolder(await made.json(), true);
+  return { ...(await makeFolder(fetchFn, token, FOLDER, "fail")), isNew: true };
+}
+/** A folder for one person's visits, beside the family's and never inside it: whoever can open a folder can open what is in it. */
+export const startPersonFolder = (fetchFn, token, name) => makeFolder(fetchFn, token, `${FOLDER} - ${name.replace(/["*:<>?/\\|#%]/g, "").trim()}`, "rename");
+
+// ---- who can open a folder ----
+
+/** [{ id, name, email, role: "owner" | "write" | "read" }] */
+export async function accessTo(fetchFn, token, folder) {
+  const { value } = await (await call(fetchFn, token, `${itemUrl(folder)}/permissions`)).json();
+  return value.flatMap((p) => {
+    const who = [p.grantedToV2, p.grantedTo, ...(p.grantedToIdentitiesV2 || p.grantedToIdentities || [])].map((x) => x?.user || x?.siteUser).filter(Boolean);
+    const role = p.roles?.includes("owner") ? "owner" : p.roles?.includes("write") ? "write" : "read";
+    const email = p.invitation?.email || who.find((u) => u.email)?.email || "";
+    const name = who.find((u) => u.displayName)?.displayName || "";
+    // A link that works for anyone has nobody's name on it. It is listed, so that it can be taken away too.
+    return [{ id: p.id, name: name || (email ? "" : p.link ? "Anyone with the link" : ""), email, role }];
+  }).filter((p) => p.name || p.email);
+}
+export const endAccess = (fetchFn, token, folder, id) => call(fetchFn, token, `${itemUrl(folder)}/permissions/${encodeURIComponent(id)}`, { method: "DELETE" });
+/** Moves the folder to OneDrive's recycle bin, for everyone. */
+export const deleteFolder = (fetchFn, token, folder) => call(fetchFn, token, itemUrl(folder), { method: "DELETE" });
+
+// ---- this person's own note of their lists ----
+
+const listFile = `${GRAPH}/me/drive/root:/${MY_LISTS.split("/").map(encodeURIComponent).join("/")}:/content`;
+export async function readMyLists(fetchFn, token) {
+  try {
+    const data = await (await call(fetchFn, token, listFile)).json();
+    return { me: data.me || {}, lists: (Array.isArray(data.lists) ? data.lists : []).filter((l) => l && typeof l.driveId === "string" && typeof l.itemId === "string") };
+  } catch (e) {
+    if (e.status === 404 || e instanceof SyntaxError) return { me: {}, lists: [] };
+    throw e;
+  }
+}
+export const writeMyLists = (fetchFn, token, data) => call(fetchFn, token, listFile, { method: "PUT", headers: JSON_TYPE, body: JSON.stringify({ app: "doctor-visits-lists", version: 1, ...data }, null, 2) });
+/**
+ * Puts together what this phone has and what the note says. left: folders this person took off their lists.
+ * Resolves to { lists, add }: what the note should say, and what this phone doesn't have yet.
+ */
+export function mergeMyLists(here, noted, left = []) {
+  const gone = (l) => left.some((id) => id === listIdOf(l));
+  const kept = noted.filter((l) => !gone(l));
+  const add = kept.filter((l) => !here.some((x) => sameFolder(x, l)));
+  const lists = [...here, ...add].map(({ driveId, itemId, url, mine, role, name, main }) => ({ driveId, itemId, url, mine: !!mine, role: role || "write", name: name || "", main: !!main }));
+  return { lists: lists.sort((a, b) => Number(b.main) - Number(a.main) || a.itemId.localeCompare(b.itemId)), add };
 }
 
 export const shareId = (link) =>
@@ -80,19 +135,19 @@ export const shareId = (link) =>
 export const findLink = (text) => text.match(/https:\/\/(?:1drv\.ms|onedrive\.live\.com|[\w-]+\.sharepoint\.com)\/\S+/i)?.[0] || "";
 
 const toCode = (o) => btoa(JSON.stringify(o)).replace(/=+$/, "").replace(/\//g, "_").replace(/\+/g, "-");
-/** The invitation in a pasted message or an address of this app: { d: driveId, i: itemId, u: [links] }, or null. */
+/** The invitation in a pasted message or an address of this app: { d: driveId, i: itemId, u: [links], r: "read" when only for looking, n: whose visits these are }, or null. */
 export function findInvite(text) {
   try {
     const o = JSON.parse(atob(text.match(/#\/join\/([\w-]+)/)[1].replace(/_/g, "/").replace(/-/g, "+")));
-    return typeof o.d === "string" && typeof o.i === "string" && Array.isArray(o.u) ? o : null;
+    return typeof o.d === "string" && typeof o.i === "string" && Array.isArray(o.u) ? { ...o, ...(o.n && { n: decodeURIComponent(o.n) }) } : null;
   } catch { return null; }
 }
 
-/** Lets one person, by the email of their Microsoft account, edit the folder. Returns the end of the address for them to open. */
-export async function inviteTo(fetchFn, token, folder, email) {
-  const url = `${GRAPH}/drives/${encodeURIComponent(folder.driveId)}/items/${encodeURIComponent(folder.itemId)}/invite`;
+/** Lets one person, by the email of their Microsoft account, open the folder. role: "write", or "read" for only looking. Returns the end of the address for them to open. */
+export async function inviteTo(fetchFn, token, folder, email, { role = "write", name = "", tell = true } = {}) {
+  const url = `${itemUrl(folder)}/invite`;
   const body = {
-    recipients: [{ email }], roles: ["write"], requireSignIn: true, sendInvitation: true,
+    recipients: [{ email }], roles: [role], requireSignIn: true, sendInvitation: tell,
     message: "This lets the Doctor Visits app on your phone share one list. To join, use the invitation in the text message.",
   };
   let made;
@@ -103,7 +158,7 @@ export async function inviteTo(fetchFn, token, folder, email) {
     throw e;
   }
   const links = (made.value || []).map((p) => p.link?.webUrl);
-  return `#/join/${toCode({ d: folder.driveId, i: folder.itemId, u: [...links, folder.url].filter((x) => findLink(x || "")) })}`;
+  return `#/join/${toCode({ d: folder.driveId, i: folder.itemId, u: [...links, folder.url].filter((x) => findLink(x || "")), ...(role === "read" && { r: "read" }), ...(name && { n: encodeURIComponent(name) }) })}`;
 }
 
 /** Opens the folder of an invitation. The permission usually works at once; if not, opening its link accepts it. */
@@ -131,8 +186,8 @@ export async function joinFolder(fetchFn, token, link) {
   return asFolder(item, false);
 }
 
-/** One round: read every device's copy, merge, then write ours if it is out of date. */
-export async function syncOnce(store, files, seen = new Map()) {
+/** One round: read every device's copy, merge, then write ours if it is out of date. With `look`, this phone may only read. */
+export async function syncOnce(store, files, seen = new Map(), look = false) {
   const mine = `visits-${store.deviceId()}.json`;
   const listed = (await files.list()).filter((f) => isOurs(f.name));
   let saved = null;
@@ -148,7 +203,7 @@ export async function syncOnce(store, files, seen = new Map()) {
     seen.set(f.name, { tag: f.tag, text });
   }
   const now = exportText(store);
-  if (now !== saved) seen.set(mine, { tag: (await files.write(mine, now))?.tag, text: now });
+  if (now !== saved && !look) seen.set(mine, { tag: (await files.write(mine, now))?.tag, text: now });
 }
 
 // ---- sign-in (browser only) ----
@@ -184,8 +239,12 @@ const loadScript = (src) => (loaded[src] ??= new Promise((ok, fail) => {
   document.head.append(s);
 }));
 
-/** Your own folder needs less permission than one somebody else shared. */
-const scopesFor = (mine) => [mine ? "Files.ReadWrite" : "Files.ReadWrite.All"];
+/** Your own folders need less permission than ones somebody else shared, and looking needs less than changing. */
+export function scopesFor(folders) {
+  const shared = folders.filter((f) => f && !f.mine);
+  if (shared.some((f) => f.role !== "read")) return ["Files.ReadWrite.All"];
+  return shared.length ? ["Files.ReadWrite", "Files.Read.All"] : ["Files.ReadWrite"];
+}
 const saved = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
 /**
  * Microsoft's library locks the sign-in it saves with a key in a cookie that ends when the app is closed. An iPhone closes
@@ -219,51 +278,165 @@ async function msApp() {
   }
   return msal;
 }
-async function msToken(mine) {
+async function msToken(scopes) {
   const app = await msApp();
   const account = app.getAllAccounts()[0];
   if (!account) throw authError();
   try {
     // No hidden iframe: iPhones block it, so it would only add a long wait before the same answer.
     const cacheLookupPolicy = window.msal.CacheLookupPolicy.AccessTokenAndRefreshToken;
-    const { accessToken } = await app.acquireTokenSilent({ scopes: scopesFor(mine), account, cacheLookupPolicy });
+    const { accessToken } = await app.acquireTokenSilent({ scopes, account, cacheLookupPolicy });
     localStorage.setItem(ACCOUNT, account.username);
     return accessToken;
   } catch (e) { throw needsSignIn(e) ? authError() : e; }
 }
 
-export function createCloud(store, onStatus) {
-  let status = "", busy = null, again = false, timer;
-  const seen = new Map(); // what each shared file held last time, so that only changed ones are fetched
+const LEFT = "dr.leftLists"; // lists this person took off this phone on purpose, so that they don't come back by themselves
+const NOTED = "dr.noted"; // what this person's own note of their lists said last time
+const NAME = "dr.name", PHONE = "dr.phone";
+
+/**
+ * lists: every list on this device (lists.js). net and token are there for tests.
+ */
+export function createCloud(lists, onStatus, { net = (...a) => fetch(...a), token: getToken = msToken } = {}) {
+  let status = "", busy = null, again = false, timer, noteRead = false;
+  const seen = new Map(); // for each list, what each shared file held last time, so that only changed ones are fetched
+  const trouble = new Map(); // lists that could not be opened: id to "noaccess" or "newer"
   const set = (s) => { status = s; onStatus(); };
-  const folder = () => saved(FOLDER_KEY);
-  const net = (...a) => fetch(...a);
+  const shared = () => lists.lists().filter((l) => l.folder);
+  const folder = (id = "") => lists.lists().find((l) => l.id === id)?.folder || null;
+  const scopes = (more = []) => scopesFor([...shared().map((l) => ({ ...l.folder, role: l.role })), ...more]);
+  const token = (more) => getToken(scopes(more));
+  const filesIn = (f) => oneDriveFiles(net, () => token(), f);
+  const keep = (key, value) => localStorage.setItem(key, JSON.stringify(value));
 
-  const files = () => { const f = folder(); return f && oneDriveFiles(net, () => msToken(f.mine), f); };
+  const noteOf = (l) => ({ ...l.folder, role: l.role, name: l.name, main: !l.id });
+  /** Brings this phone and this person's own note of their lists up to date with each other. */
+  async function note() {
+    const me = { name: localStorage.getItem(NAME) || "", phone: localStorage.getItem(PHONE) || "" };
+    const here = mergeMyLists(shared().map(noteOf), []).lists;
+    if (noteRead && JSON.stringify({ me, lists: here }) === localStorage.getItem(NOTED)) return;
+    const t = await token();
+    const noted = await readMyLists(net, t);
+    const merged = mergeMyLists(here, noted.lists, saved(LEFT) || []);
+    for (const l of merged.add) adopt(l);
+    for (const [key, value] of [[NAME, noted.me.name], [PHONE, noted.me.phone]]) if (value && !localStorage.getItem(key)) localStorage.setItem(key, String(value));
+    const next = { me: { name: me.name || noted.me.name || "", phone: me.phone || noted.me.phone || "" }, lists: merged.lists };
+    if (JSON.stringify(next) !== JSON.stringify({ me: { name: noted.me.name || "", phone: noted.me.phone || "" }, lists: noted.lists })) await writeMyLists(net, t, next);
+    localStorage.setItem(NOTED, JSON.stringify(next));
+    noteRead = true;
+  }
+  /** Adds a list to this phone. The family's own takes the first place if that is free. */
+  function adopt({ driveId, itemId, url, mine, role = "write", name = "", main }) {
+    const f = { driveId, itemId, url, mine: !!mine, role };
+    const known = shared().find((l) => sameFolder(l.folder, f));
+    if (known) { if (known.role !== role) lists.setRole(known.id, role); return known.id; }
+    if (main && !folder("")) { lists.setFolder("", f); return ""; }
+    return lists.addList({ folder: f, name, role });
+  }
 
+  /** Everyone who may change the family's list, by email. A list made for one person is opened to them too. */
+  function member() {
+    const main = lists.open("");
+    const email = localStorage.getItem(ACCOUNT);
+    if (!email || !folder("") || lists.lists()[0].role === "read") return;
+    const r = { id: `member-${slug(email)}`, kind: "member", email, name: localStorage.getItem(NAME) || "" };
+    const now = main.get(r.id);
+    if (now?.email !== r.email || now?.name !== r.name) main.put(r);
+  }
+
+  async function syncList(l) {
+    if (!seen.has(l.id)) seen.set(l.id, new Map());
+    const f = filesIn(l.folder), s = lists.open(l.id), had = seen.get(l.id);
+    try {
+      await syncOnce(s, f, had, l.role === "read");
+      trouble.delete(l.id);
+    } catch (e) {
+      if (e.auth || !navigator.onLine) throw e;
+      if (e.newer) { trouble.set(l.id, "newer"); return; }
+      if (e.status === 403 && l.role !== "read") {
+        // It opens but takes no changes: this person may only look.
+        try { await f.list(); } catch { trouble.set(l.id, "noaccess"); return; }
+        lists.setRole(l.id, "read");
+        return;
+      }
+      if (![403, 404].includes(e.status)) throw e;
+      trouble.set(l.id, "noaccess");
+    }
+  }
   async function run() {
     set("saving");
     try {
-      do { again = false; await syncOnce(store, files(), seen); } while (again);
-      set("saved");
+      do {
+        again = false;
+        for (const l of shared()) await syncList(l); // one after the other, so that a slow phone is not asked for everything at once
+        if (!shared().length) break;
+        try { member(); await note(); } catch (e) { if (e.auth) throw e; /* the next round tries again */ }
+        await openOffered();
+        if (shared().some((l) => !seen.has(l.id))) again = true;
+      } while (again);
+      set(trouble.has("") ? trouble.get("") : "saved");
     } catch (e) {
-      set(e.auth ? "signin" : !navigator.onLine ? "offline" : [403, 404].includes(e.status) ? "noaccess" : "error");
+      set(e.auth ? "signin" : !navigator.onLine ? "offline" : "error");
     }
   }
   const sync = () => {
-    if (!folder()) return Promise.resolve();
+    if (!shared().length) return Promise.resolve();
     if (busy) { again = true; return busy; }
     return (busy = run().finally(() => { busy = null; }));
   };
-  const signInRedirect = async (mine, options, returnTo) => {
+
+  /** Lists the family made for one person that this phone doesn't have yet: [{ id, name, invite }]. */
+  const offered = () => Object.values(lists.open("").all()).filter((r) => r.kind === "list" && !r.deleted && r.invite
+    && !(saved(LEFT) || []).includes(listIdOf({ itemId: r.invite.i })) && !shared().some((l) => sameFolder(l.folder, { itemId: r.invite.i })));
+  const tried = new Set();
+  /** Opens them without asking when this phone already has all the permission that takes. */
+  async function openOffered() {
+    if (!scopes().includes("Files.ReadWrite.All")) return;
+    for (const r of offered()) {
+      if (tried.has(r.id)) continue;
+      tried.add(r.id);
+      try { adopt({ ...(await joinInvited(net, await token(), r.invite)), name: r.name }); } catch (e) { if (e.auth) throw e; }
+    }
+  }
+
+  const signInRedirect = async (folders, options, returnTo) => {
     sessionStorage.setItem(RETURN, returnTo);
-    await (await msApp()).loginRedirect({ scopes: scopesFor(mine), onRedirectNavigate: keepSignIn, ...options });
+    await (await msApp()).loginRedirect({ scopes: scopes(folders), onRedirectNavigate: keepSignIn, ...options });
   };
-  setInterval(() => { if (!document.hidden && folder() && status !== "signin") sync(); }, POLL_MS);
-  store.onChange((local) => { if (local && folder()) { clearTimeout(timer); timer = setTimeout(sync, 1500); } });
+  const hint = () => { const loginHint = localStorage.getItem(ACCOUNT); return loginHint ? { loginHint } : { prompt: "select_account" }; };
+  if (typeof document !== "undefined") setInterval(() => { if (!document.hidden && status !== "signin") sync(); }, POLL_MS);
+  lists.onChange((local) => { if (local && shared().length) { clearTimeout(timer); timer = setTimeout(sync, 1500); } });
+
+  /** What to do with a new sign-in: { link }, { invite }, { offered }, or {} for finding this person's lists. */
+  async function begin(pending, t) {
+    const noted = await readMyLists(net, t);
+    for (const l of mergeMyLists(shared().map(noteOf), noted.lists, saved(LEFT) || []).add) adopt(l);
+    for (const [key, value] of [[NAME, noted.me.name], [PHONE, noted.me.phone]]) if (value && !localStorage.getItem(key)) localStorage.setItem(key, String(value));
+    if (pending.invite) {
+      const { r, n } = pending.invite;
+      const f = await joinInvited(net, t, pending.invite);
+      keep(LEFT, (saved(LEFT) || []).filter((id) => id !== listIdOf(f)));
+      adopt({ ...f, role: r === "read" ? "read" : "write", name: n || "", main: !n && !lists.mainInUse() });
+      return f;
+    }
+    if (pending.link) { const f = await joinFolder(net, t, pending.link); adopt({ ...f, main: !lists.mainInUse() }); return f; }
+    if (folder("") || (shared().length && !lists.mainInUse())) return { mine: true };
+    const { isNew, ...f } = await startFolder(net, t);
+    // A list that starts with nothing has no bus until someone chooses one.
+    if (isNew && lists.isEmpty()) lists.open("").saveSettings({ scheduleId: "none" });
+    adopt({ ...f, main: true });
+    return f;
+  }
 
   return {
-    folder, sync, files,
+    folder, sync, begin, offered,
+    /** The files of the list that something is in, or null when it isn't shared or can't be changed. */
+    files: (id) => { const l = lists.lists().find((x) => x.id === lists.listOf(id)); return l?.folder && l.role !== "read" ? filesIn(l.folder) : null; },
+    sameFiles: (a, b) => lists.listOf(a) === lists.listOf(b),
+    shared: () => shared().length > 0,
+    trouble: (id) => trouble.get(id) || "",
+    account: () => localStorage.getItem(ACCOUNT) || "",
     status: () => status,
     available: () => !!CONFIG.microsoftClientId,
     /** Finishes a sign-in if this page load is the return from one. Resolves to a message to show, or "". */
@@ -276,14 +449,11 @@ export function createCloud(store, onStatus) {
         const r = await (await msApp()).handleRedirectPromise();
         if (!r?.account) throw new Error(`Sign-in did not finish. Please try again. (${kept ? "no answer" : "not started here"})`);
         localStorage.setItem(ACCOUNT, r.account.username);
-        if (pending) {
-          const f = pending.invite ? await joinInvited(net, r.accessToken, pending.invite) : pending.link ? await joinFolder(net, r.accessToken, pending.link) : await startFolder(net, r.accessToken);
-          localStorage.setItem(FOLDER_KEY, JSON.stringify(f));
-          if (!f.mine) sessionStorage.setItem(RETURN, "#/");
-        }
+        if (pending) await begin(pending, r.accessToken);
       } catch (e) {
         if (!pending) status = "signin";
         message = signInProblem(e);
+        if (pending && !shared().length && sessionStorage.getItem(RETURN) === "#/") sessionStorage.setItem(RETURN, "#/join");
       }
       localStorage.removeItem(PENDING);
       history.replaceState(null, "", sessionStorage.getItem(RETURN) || "#/settings");
@@ -295,37 +465,80 @@ export function createCloud(store, onStatus) {
      */
     async open(busy) {
       await sync();
-      if (!folder() || status !== "signin" || document.hidden || busy() || Date.now() - (localStorage.getItem(AUTO) || 0) < AUTO_MS) return;
+      if (!shared().length || status !== "signin" || document.hidden || busy() || Date.now() - (localStorage.getItem(AUTO) || 0) < AUTO_MS) return;
       const loginHint = localStorage.getItem(ACCOUNT) || (await msApp()).getAllAccounts()[0]?.username;
       if (!loginHint) return;
       localStorage.setItem(AUTO, Date.now());
-      await signInRedirect(folder().mine, { loginHint }, location.hash || "#/");
+      await signInRedirect([], { loginHint }, location.hash || "#/");
     },
-    /** Leaves for the sign-in page. With text, joins the folder whose link is in it; without, starts a new list. */
-    async connect(text) {
+    /** Leaves for the sign-in page. With text, joins the folder whose link is in it; without, finds this person's lists or starts one. */
+    async connect(text, returnTo = "#/") {
       const invite = text === undefined ? null : findInvite(text);
       const link = text === undefined || invite ? "" : findLink(text);
       if (text !== undefined && !link && !invite) throw new Error("There is no invitation in that. Copy the whole text message you were sent.");
-      localStorage.setItem(PENDING, JSON.stringify(invite ? { invite } : link ? { link } : {}));
-      const joining = !!(invite || link);
-      await signInRedirect(!joining, { prompt: "select_account" }, joining ? (invite ? text.match(/#\/join\/[\w-]+/)[0] : "#/join") : "#/settings");
+      keep(PENDING, invite ? { invite } : link ? { link } : {});
+      const joining = invite ? [{ mine: false, role: invite.r || "write" }] : link ? [{ mine: false }] : [];
+      await signInRedirect(joining, shared().length ? hint() : { prompt: "select_account" }, invite && lists.isEmpty() ? text.match(/#\/join\/[\w-]+/)[0] : returnTo);
     },
-    /** Gives someone access to this person's folder. Resolves to the address that opens the invitation. */
-    async invite(email) {
-      const f = folder();
-      return `${location.origin}/${await inviteTo(net, await msToken(f.mine), f, email)}`;
+    /** Opens a list the family made for one person. It takes one more permission from Microsoft. */
+    async openOffer(r) {
+      keep(PENDING, { invite: { ...r.invite, n: r.name } });
+      await signInRedirect([{ mine: false }], hint(), "#/");
     },
-    signInAgain(returnTo = "#/settings") {
-      const loginHint = localStorage.getItem(ACCOUNT);
-      return signInRedirect(folder().mine, loginHint ? { loginHint } : { prompt: "select_account" }, returnTo);
+    /** Gives someone access to a list. Resolves to the address that opens the invitation. */
+    async invite(id, email, role) {
+      const l = lists.lists().find((x) => x.id === id);
+      return `${location.origin}/${await inviteTo(net, await token(), l.folder, email, { role, name: l.name })}`;
     },
-    /** Stops sharing on this device. The folder and everything on this device stay. */
+    access: async (id) => accessTo(net, await token(), folder(id)),
+    endAccess: async (id, permission) => { await endAccess(net, await token(), folder(id), permission); },
+    /**
+     * Gives one person a list of their own. Everyone who may change the family's list may change this one too, and their phones
+     * find it through a record in the family's list. Resolves to { id, missed: [emails that could not be added] }.
+     */
+    async separate(name) {
+      const t = await token();
+      const f = await startPersonFolder(net, t, name);
+      const id = lists.addList({ folder: f, name, role: "write" });
+      lists.movePerson(name, id);
+      await syncOnce(lists.open(id), filesIn(f), new Map()); // their visits are safe there before anything else
+      const main = lists.open("");
+      const emails = new Set(Object.values(main.all()).filter((r) => r.kind === "member" && !r.deleted).map((r) => r.email));
+      if (folder("")?.mine) try { for (const p of await accessTo(net, t, folder(""))) if (p.role === "write" && p.email) emails.add(p.email); } catch { /* the members' own records are enough */ }
+      const me = (localStorage.getItem(ACCOUNT) || "").toLowerCase();
+      const missed = [], links = [];
+      for (const email of new Map([...emails].map((e) => [e.toLowerCase(), e])).values()) {
+        if (email.toLowerCase() === me) continue;
+        try { links.push(...findInvite(await inviteTo(net, t, f, email, { tell: false })).u); } catch { missed.push(email); }
+      }
+      if (folder("") && lists.lists()[0].role !== "read") main.put({ id: `list-${id}`, kind: "list", name, invite: { d: f.driveId, i: f.itemId, u: [...new Set(links)] } });
+      sync();
+      return { id, missed };
+    },
+    /** Takes a list off all of this person's phones. Everyone else keeps it. */
+    async leave(id) {
+      const f = folder(id);
+      if (f) keep(LEFT, [...new Set([...(saved(LEFT) || []), listIdOf(f)])]);
+      lists.dropList(id);
+      seen.delete(id);
+      trouble.delete(id);
+      try { await note(); } catch { /* the next round tries again */ }
+    },
+    /** Deletes a list for everyone. OneDrive keeps it in the owner's recycle bin for a while. */
+    async deleteList(id) {
+      await deleteFolder(net, await token(), folder(id));
+      if (id && lists.open("").get(`list-${id}`)) lists.open("").remove(`list-${id}`);
+      await this.leave(id);
+    },
+    signInAgain: (returnTo = "#/settings") => signInRedirect([], hint(), returnTo),
+    /** Stops sharing on this device. The folders and everything on this device stay. */
     async disconnect() {
-      localStorage.removeItem(FOLDER_KEY);
+      lists.setFolder("", null);
+      for (const l of lists.lists()) if (l.id) lists.dropList(l.id);
       seen.clear();
       clearTimeout(timer);
       try { await (await msApp()).clearCache(); } catch { /* already gone */ }
-      for (const key of [ACCOUNT, AUTO, KEY_KEPT]) localStorage.removeItem(key);
+      for (const key of [ACCOUNT, AUTO, KEY_KEPT, NOTED, LEFT]) localStorage.removeItem(key);
       set("");
     },
   };
