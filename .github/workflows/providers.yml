@@ -1,0 +1,46 @@
+name: Provider list
+# Refreshes data/providers from the federal registry (NPPES) once a month. The registry posts a new file in the first half of each month.
+on:
+  schedule: [{ cron: "17 9 16 * *" }]
+  workflow_dispatch:
+  push:
+    branches: [phase-1]
+    paths: ["tools/providers/**", ".github/workflows/providers.yml"]
+permissions:
+  contents: write
+  pages: write
+concurrency: providers
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Download this month's file
+        run: |
+          df -h / /mnt | cat
+          page=https://download.cms.gov/nppes/NPI_Files.html
+          name=$(curl -fsSL "$page" | grep -oE 'NPPES_Data_Dissemination_[A-Z][a-z]+_[0-9]{4}(_V2)?\.zip' | sort -u | tee /dev/stderr | (grep _V2 || true) | tail -1)
+          [ -n "$name" ] || name=$(curl -fsSL "$page" | grep -oE 'NPPES_Data_Dissemination_[A-Z][a-z]+_[0-9]{4}\.zip' | tail -1)
+          sudo mkdir -p /mnt/npi && sudo chown "$USER" /mnt/npi
+          curl -fsSL --retry 3 -o /mnt/npi/all.zip "https://download.cms.gov/nppes/$name"
+          ls -la /mnt/npi
+          unzip -q /mnt/npi/all.zip 'npidata_pfile*' 'pl_pfile*' -d /mnt/npi/csv
+          rm /mnt/npi/all.zip; ls -la /mnt/npi/csv
+      - run: node --max-old-space-size=6000 tools/providers/build.mjs /mnt/npi/csv data/providers FL
+      - name: Save it
+        run: |
+          du -ch data/providers/* | tail -1
+          for f in data/providers/*.json; do echo "$f $(wc -c <"$f") $(gzip -9c "$f" | wc -c)"; done
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/providers
+          if git diff --cached --quiet; then echo "Nothing changed"; exit 0; fi
+          git commit -q -m "Provider list for $(date +'%B %Y')"
+          git pull --rebase -q && git push -q
+      - name: Publish
+        if: github.ref == 'refs/heads/main'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" || echo "It will go out with the next change."
