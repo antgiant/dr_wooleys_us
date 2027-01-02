@@ -6,9 +6,9 @@
  * empty marker so that an older copy cannot bring it back.
  */
 import { officesInOrder } from "./distance.js";
-import { DEFAULT_SCHEDULE, toYmd, withNewYear } from "./schedule.js";
+import { DEFAULT_SCHEDULE, NO_BUS, toYmd, withNewYear } from "./schedule.js";
 
-const KEY = "dr.records";
+export const KEY = "dr.records";
 const DEVICE = "dr.device";
 
 export const isRecord = (r) =>
@@ -76,20 +76,30 @@ export function upToDate(visit, doctor, today = toYmd(new Date())) {
   };
 }
 
-export function createStore(storage) {
+/** One part of a name or email, as it can be used in a record's id. */
+export const slug = (text) => (text || "").trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
+export const samePerson = (a, b) => slug(a) === slug(b);
+
+/**
+ * One list. key: where it is kept on this device. facilities(): the schedules that facilities publish. canWrite(): false for
+ * a list that was shared for looking only.
+ */
+export function createStore(storage, { key: KEY_HERE = KEY, facilities = () => [], canWrite = () => true } = {}) {
   let records = {};
   const listeners = new Set();
   const read = () => {
-    try { return mergeRecords({}, JSON.parse(storage.getItem(KEY) || "{}")); } catch { return {}; }
+    try { return mergeRecords({}, JSON.parse(storage.getItem(KEY_HERE) || "{}")); } catch { return {}; }
   };
   records = read();
 
   const save = (local) => {
-    storage.setItem(KEY, JSON.stringify(records)); // throws when storage is blocked or full; callers show it
+    storage.setItem(KEY_HERE, JSON.stringify(records)); // throws when storage is blocked or full; callers show it
     listeners.forEach((fn) => fn(local));
   };
+  /** Each setting is a record of its own, so that two phones changing different ones both count. Older copies kept them all in one. */
+  const settings = () => ({ rider: "", visitMinutes: 60, ...records.settings, ...Object.fromEntries(list("setting").map((r) => [r.name, r.value])) });
   /** The distances are from the built-in schedule's place, so with another place in use the offices stay as they were added. */
-  const sorted = (d) => (d.offices?.length > 2 && (records.settings?.scheduleId || DEFAULT_SCHEDULE.id) === DEFAULT_SCHEDULE.id ? { ...d, offices: officesInOrder(d.offices) } : d);
+  const sorted = (d) => (d.offices?.length > 2 && (settings().scheduleId || DEFAULT_SCHEDULE.id) === DEFAULT_SCHEDULE.id ? { ...d, offices: officesInOrder(d.offices) } : d);
   const shown = (r) => {
     if (r.kind === "doctor") return { ...sorted(r), name: withPeriod(r.name), ...(r.others && { others: withPeriod(r.others) }) };
     if (r.kind !== "visit") return r;
@@ -104,32 +114,43 @@ export function createStore(storage) {
     pharmacies: () => list("pharmacy").sort((a, b) => a.name.localeCompare(b.name)),
     medicines: () => list("medicine"),
     get: (id) => (records[id] && !records[id].deleted ? shown(records[id]) : undefined),
-    settings: () => ({ rider: "", visitMinutes: 60, ...records.settings }),
-    /** Every schedule, the built-in one included until an edited copy replaces it. */
+    settings,
+    saveSettings(change) {
+      const now = settings();
+      for (const [name, value] of Object.entries(change)) if (now[name] !== value) this.put({ id: `set-${name}`, kind: "setting", name, value });
+    },
+    people: () => list("person"),
+    /** The schedules this list uses or changed. The built-in one is there unless the list was started with another choice. */
     schedules() {
       const mine = list("schedule").map(withNewYear);
-      return (mine.some((s) => s.id === DEFAULT_SCHEDULE.id) ? mine : [DEFAULT_SCHEDULE, ...mine]).sort((a, b) => a.name.localeCompare(b.name));
+      const used = new Set([settings().scheduleId ?? DEFAULT_SCHEDULE.id, ...list("person").map((p) => p.facilityId)]);
+      const published = facilities();
+      const others = [...(published.some((s) => s.id === DEFAULT_SCHEDULE.id) ? [] : [DEFAULT_SCHEDULE]), ...published];
+      return [...mine, ...others.filter((s) => used.has(s.id) && !mine.some((m) => m.id === s.id))].sort((a, b) => a.name.localeCompare(b.name));
     },
-    /** The schedule in use. */
-    schedule() {
-      const all = this.schedules();
-      return all.find((s) => s.id === this.settings().scheduleId) || all.find((s) => s.id === DEFAULT_SCHEDULE.id);
+    /** The schedule in use, for one person if they have their own. */
+    schedule(who) {
+      const own = who && list("person").find((p) => samePerson(p.name, who))?.facilityId;
+      const id = own || settings().scheduleId || DEFAULT_SCHEDULE.id;
+      return id === NO_BUS.id ? NO_BUS : this.schedules().find((s) => s.id === id) || this.schedules().find((s) => s.id === DEFAULT_SCHEDULE.id) || NO_BUS;
     },
     /** The front desk at a schedule's place: { phone, email }. Older copies of the app kept one number, for the built-in schedule. */
     frontDesk(scheduleId) {
       const desk = records[`desk-${scheduleId}`] || (scheduleId === DEFAULT_SCHEDULE.id && { phone: records.settings?.frontDesk }) || {};
-      return { phone: desk.phone || "", email: desk.email || "" };
+      return { phone: desk.phone || "", email: desk.email || "", ...(desk.rider && { rider: desk.rider }) };
     },
     put(record) {
+      if (!canWrite()) throw readOnly();
       const updatedAt = Math.max(Date.now(), (records[record.id]?.updatedAt || 0) + 1);
       const before = records;
       records = { ...records, [record.id]: { ...record, updatedAt } };
       try { save(true); } catch (e) { records = before; throw e; }
       return records[record.id];
     },
-    remove(id) {
+    /** movedTo: the list it is in now, so that nobody takes it for cancelled. */
+    remove(id, movedTo) {
       const r = records[id];
-      if (r) this.put({ id, kind: r.kind, deleted: true });
+      if (r) this.put({ id, kind: r.kind, deleted: true, ...(movedTo && { movedTo }) });
     },
     all: () => records,
     /** Takes in another copy. Returns true if anything here changed. */
@@ -151,7 +172,11 @@ export function createStore(storage) {
   };
 }
 
-export const exportText = (store) => JSON.stringify({ app: "doctor-visits", version: 1, records: store.all() }, null, 2);
+const readOnly = () => Object.assign(new Error("You can look at this list but not change it."), { readOnly: true });
+
+/** Raise this when an older copy of the app could no longer make sense of a list. It then stops instead of harming it. */
+export const FORMAT = 2;
+export const exportText = (store) => JSON.stringify({ app: "doctor-visits", version: FORMAT, records: store.all() }, null, 2);
 
 export function parseExport(text) {
   let data;
@@ -159,5 +184,6 @@ export function parseExport(text) {
   if (data?.app !== "doctor-visits" || typeof data.records !== "object" || !data.records) {
     throw new Error("That file is not a Doctor Visits copy.");
   }
+  if (data.version > FORMAT) throw Object.assign(new Error("This list needs a newer version of the app. Close the app and open it again."), { newer: true });
   return data.records;
 }

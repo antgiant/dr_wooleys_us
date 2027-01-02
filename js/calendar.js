@@ -23,7 +23,7 @@ export const hasRide = (v) => !v.special || v.ride === rideKey(v);
 /** True when the bus and the front desk have no part in a visit: it is at home, or alternate transportation is arranged. */
 export const noBus = (v) => atHome(v) || !!v.alternate;
 /** When to be out front, or null when no bus is needed or known to come. */
-export const outFront = (v, bus) => (!noBus(v) && hasRide(v) ? readyBy(bus, v.date, v.time) : null);
+export const outFront = (v, bus) => (bus.id !== "none" && !noBus(v) && hasRide(v) ? readyBy(bus, v.date, v.time) : null);
 
 /**
  * The event starts when to be out front for the bus, so the title gives both times: that one, then the appointment's.

@@ -44,6 +44,9 @@ export const DEFAULT_SCHEDULE = addNewYear({
   }],
 });
 
+/** For someone whose home has no bus: every day and time is theirs to choose, and there is no front desk to tell. */
+export const NO_BUS = { id: "none", kind: "schedule", name: "No Bus", notice: 0, wait: 0, versions: [{ from: "2000-01-01", rides: [] }] };
+
 export const STEP_MINUTES = 15;
 export const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
