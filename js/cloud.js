@@ -301,7 +301,7 @@ const NAME = "dr.name", PHONE = "dr.phone";
 export function createCloud(lists, onStatus, { net = (...a) => fetch(...a), token: getToken = msToken } = {}) {
   let status = "", busy = null, again = false, timer, noteRead = false;
   const seen = new Map(); // for each list, what each shared file held last time, so that only changed ones are fetched
-  const trouble = new Map(); // lists that could not be opened: id to "noaccess" or "newer"
+  const trouble = new Map(); // lists that could not be opened: id to "noaccess", "look" or "newer"
   const set = (s) => { status = s; onStatus(); };
   const shared = () => lists.lists().filter((l) => l.folder);
   const folder = (id = "") => lists.lists().find((l) => l.id === id)?.folder || null;
@@ -355,9 +355,8 @@ export function createCloud(lists, onStatus, { net = (...a) => fetch(...a), toke
       if (e.auth || !navigator.onLine) throw e;
       if (e.newer) { trouble.set(l.id, "newer"); return; }
       if (e.status === 403 && l.role !== "read") {
-        // It opens but takes no changes: this person may only look.
-        try { await f.list(); } catch { trouble.set(l.id, "noaccess"); return; }
-        lists.setRole(l.id, "read");
+        // It may open but take no changes, when this person may only look.
+        try { await f.list(); trouble.set(l.id, "look"); } catch { trouble.set(l.id, "noaccess"); }
         return;
       }
       if (![403, 404].includes(e.status)) throw e;
@@ -375,7 +374,7 @@ export function createCloud(lists, onStatus, { net = (...a) => fetch(...a), toke
         await openOffered();
         if (shared().some((l) => !seen.has(l.id))) again = true;
       } while (again);
-      set(trouble.has("") ? trouble.get("") : "saved");
+      set(trouble.get("") === "noaccess" ? "noaccess" : trouble.size ? "partly" : "saved");
     } catch (e) {
       set(e.auth ? "signin" : !navigator.onLine ? "offline" : "error");
     }

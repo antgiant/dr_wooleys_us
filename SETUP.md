@@ -37,10 +37,24 @@ Sharing stays hidden until `microsoftClientId` is set in `js/config.js`. The cli
 
 Then, in the app:
 
-1. The first person opens **Settings**, taps **Start a Shared List** and signs in to their OneDrive. The app makes a `Doctor Visits` folder there.
-2. They enter the email of the other person's Microsoft account, tap **Invite Someone**, and text the invitation. Only that account can use it.
-3. The other person taps the link in the text and follows the page: copy the invitation, add the app to the Home Screen if it isn't there, open it and tap **Join a Shared List**. If the app asks, tap **Paste Invitation**. Then they sign in.
+1. The first person taps **Sign In** (on the first page, or in **Settings**). The app makes a `Doctor Visits` folder in their OneDrive.
+2. In **Settings > See Who and Invite** they enter the email of the other person's Microsoft account, choose whether they can change things or only look, and text the invitation. Only that account can use it.
+3. The other person taps the link and then **Sign In**. To have the app on the Home Screen, they add it there and tap **Sign In** once more. There is nothing to paste.
 
-The person who starts the list grants access to their own files (`Files.ReadWrite`). The person who joins must grant `Files.ReadWrite.All`, because Microsoft has no narrower permission for a folder someone else shared. The app only ever opens the `Doctor Visits` folder.
+On a new phone, **Sign In** is all it takes: a small note in the person's own OneDrive (`Doctor Visits Settings/my-lists.json`) says which lists they use.
+
+To share one person with people who shouldn't see the rest, open **Settings**, tap the person, then **Share Only**. Their visits move to a folder of their own. The family keeps access, and whoever is invited there can open nothing else, because OneDrive decides that and not the app.
+
+The person who starts the list grants access to their own files (`Files.ReadWrite`). The person who joins must grant `Files.ReadWrite.All`, because Microsoft has no narrower permission for a folder someone else shared. Someone who may only look grants `Files.Read.All` and `Files.ReadWrite` instead. The app only ever opens the `Doctor Visits` folders.
 
 Microsoft ends a web app's sign-in about once a day. The app signs back in when it opens. That needs no typing if the person answered **Yes** to Microsoft's "Stay signed in?".
+
+## Provider list and facilities
+
+`.github/workflows/providers.yml` refreshes `data/providers` from the federal registry (NPPES) on the 16th of each month. It can also be started by hand under **Actions**. `data/zips-fl.json` has the middle of each Florida ZIP code.
+
+`data/facilities.json` has the bus schedules that facilities publish. To let facilities update their own, see [`tools/facility-form`](tools/facility-form/README.md).
+
+## Tests
+
+`npm test` checks the rules. `node tests/browser.mjs <path to puppeteer-core>` runs the whole app in Chrome with made-up people and a pretend OneDrive.

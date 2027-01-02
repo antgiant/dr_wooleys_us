@@ -2,9 +2,9 @@ import { CONFIG } from "./config.js";
 import {
   DAY_NAMES, DEFAULT_SCHEDULE, NO_BUS, areaFromAddress, areasOf, firstRideDay, fitsBus, holidayOn, readyBy, ridesFor, timesOn, toDate, toTime, toYmd, versionOn,
 } from "./schedule.js";
-import { inOrder, newId, providersInOrder, samePerson, slug } from "./store.js";
+import { inOrder, newId, providersInOrder, samePerson } from "./store.js";
 import { LOCAL, createLists } from "./lists.js";
-import { createFacilities, hasNewer } from "./facilities.js";
+import { FIRST, createFacilities, hasNewer } from "./facilities.js";
 import { asDoctor, findProviders, month, registryNews, specialties, withNews } from "./providers.js";
 import { firstDeskDay, lastDeskDay, AT_HOME, addressText, atHome, townOf, createCalendarLog, eventFor, icsFor, niceTime, outFront, removeLink, setLink, streetOf, rideEmail, noBus as rideArranged } from "./calendar.js";
 import { createCloud, findInvite } from "./cloud.js";
@@ -471,7 +471,7 @@ function visitCard(v, underDay = false) {
 /** True when a facility published new hours after this visit was made, and the bus can no longer make it. */
 function changedBus(v) {
   const s = bus(v.patient);
-  return s.updated > toYmd(new Date(v.updatedAt)) && !isPast(v) && !noBus(v) && !v.special && !busCanMake(areaOf(v), v);
+  return s.updated > FIRST && s.updated > toYmd(new Date(v.updatedAt)) && !isPast(v) && !noBus(v) && !v.special && !busCanMake(areaOf(v), v);
 }
 /** Takes a past visit off the list. Its calendar event stays and the front desk has nothing to hear. */
 const deleteButton = (v, then = () => render(true)) => h("button", {
@@ -550,6 +550,7 @@ const listCards = () => [
   store.lists().filter((l) => cloud.trouble(l.id) === "noaccess").map((l) => h("section", { class: "card current" },
     h("p", { class: "when" }, `${l.name ? `${l.name}'s visits` : "The shared list"} can't be opened any more`),
     h("button", { class: "stop", type: "button", onclick: () => askFirst("Remove it from this phone?", "Keep It", "Remove", async () => { await cloud.leave(l.id); render(); }) }, "Remove From This Phone"))),
+  store.lists().some((l) => cloud.trouble(l.id) === "look") && h("p", { class: "warn" }, "You can only look at the shared list. What you change stays on this phone."),
   store.lists().some((l) => cloud.trouble(l.id) === "newer") && h("p", { class: "warn" }, "Someone has a newer version of this app. Close it and open it again to catch up."),
   cloud.offered().map((o) => h("section", { class: "card current" },
     h("p", { class: "when" }, `${o.name}'s visits are in a list of their own now`),
@@ -1779,6 +1780,7 @@ function medicinePage(id, pharmacyId) {
 
 const CLOUD_STATUS = {
   saving: "Saving…", saved: "Up to date.", offline: "No internet right now. It will catch up later.",
+  partly: "Up to date, except for one list. See the first page.",
   noaccess: "The shared folder could not be opened. Ask whoever started the list to check that it is still shared with you.",
   signin: "Please sign in again to keep sharing.", error: "The last update did not go through. It will try again.",
 };
@@ -2136,7 +2138,7 @@ let shown = []; // the page on screen before this one
 history.scrollRestoration = "manual"; // the app sets the place itself
 function render(stay = false) {
   const invitation = route()[0] === "join" && findInvite(location.hash);
-  if (invitation && store.lists().some((l) => l.folder && l.folder.itemId === invitation.i)) history.replaceState(null, "", "#/"); // already joined, and an app on the Home Screen may always open with its invitation
+  if (invitation && store.lists().some((l) => l.folder && l.folder.itemId === invitation.i && l.role === (invitation.r || "write"))) history.replaceState(null, "", "#/"); // already joined, and an app on the Home Screen may always open with its invitation
   const at = route();
   const [a = "", b = "", c = "", d = "", e = ""] = at;
   if (a !== "schedule") pick = {};

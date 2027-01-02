@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html><head><base target="_top"><style>
+body { margin: 0; background: #eef3f7; color: #12222e; font: 19px/1.45 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 36rem; margin: auto; padding: 1rem; } h1 { font-size: 1.7rem; } h2 { font-size: 1.25rem; margin-top: 2rem; }
+.card { background: #fff; border-radius: .9rem; padding: 1rem; margin: .8rem 0; } label { display: block; font-weight: 600; margin: 1rem 0; }
+input, select, textarea { box-sizing: border-box; display: block; width: 100%; min-height: 3rem; margin-top: .35rem; padding: .6rem; font: inherit; border: 2px solid #b9c6d0; border-radius: .6rem; }
+button { width: 100%; min-height: 3.7rem; margin: .5rem 0; font: 650 1.3rem/1.2 inherit; font-family: inherit; color: #0f5c94; background: #fff; border: 2px solid #0f5c94; border-radius: .8rem; }
+button.main { color: #fff; background: #0f5c94; } button.stop { color: #a3261c; border-color: #a3261c; } .error { color: #a3261c; font-weight: 700; } pre { white-space: pre-wrap; font: inherit; }
+.days label { display: inline-block; margin: .3rem .8rem .3rem 0; } .days input { display: inline; width: 1.4rem; min-height: 1.4rem; margin: 0 .3rem 0 0; vertical-align: middle; } .pair { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; }
+</style></head><body><main id="main"><p>Loading…</p></main>
+<script>
+var task = <?!= task ?>, main = document.getElementById('main'), facility = null, offices = [];
+function h(tag, props) { var el = document.createElement(tag); for (var k in props || {}) { if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2), props[k]); else if (k === 'value' || k === 'checked' || k === 'required') el[k] = props[k]; else el.setAttribute(k, props[k]); } [].slice.call(arguments, 2).forEach(function add(x) { if (Array.isArray(x)) x.forEach(add); else if (x || x === 0) el.append(x); }); return el; }
+function show() { main.replaceChildren.apply(main, arguments); scrollTo(0, 0); }
+function run(name, then) { var args = [].slice.call(arguments, 2); google.script.run.withSuccessHandler(then).withFailureHandler(function (e) { show(h('h1', {}, 'That did not work'), h('p', { class: 'error' }, e.message), h('p', {}, 'Please try again in a few minutes.')); })[name].apply(null, args); }
+function field(label, el) { return h('label', {}, label, el); }
+
+var TASKS = { confirm: ['Is this right?', 'Confirm'], approve: ['Publish this?', 'Publish'], refuse: ['Do not use this?', 'Do Not Use It'], undo: ['Go back to this schedule?', 'Take the Change Back'] };
+if (task.act) run('look', function (r) {
+  if (r.gone) return show(h('h1', {}, 'This link was already used or is too old.'));
+  var button = h('button', { class: 'main', onclick: function () { button.disabled = true; button.textContent = 'One moment…'; run('act', function (done) { show(h('h1', {}, done.words)); }, task.act, task.code); } }, TASKS[task.act][1]);
+  show(h('h1', {}, TASKS[task.act][0]), r.unusual && h('p', { class: 'error' }, 'Unusual: ' + r.unusual), h('div', { class: 'card' }, h('pre', {}, r.words)), button);
+}, task.act, task.code);
+else run('getFacilities', function (list) {
+  show(h('h1', {}, 'Update your bus schedule'), h('p', {}, 'For facility staff. Please enter nothing about any resident.'), list.map(function (f) { return h('button', { class: 'main', onclick: function () { edit(f); } }, f.name); }));
+});
+
+function ride(r) {
+  var names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  var box = h('div', { class: 'card ride' }, h('div', { class: 'days' }, names.map(function (n, i) { return h('label', {}, h('input', { type: 'checkbox', value: i, checked: r.days.indexOf(i) >= 0 }), n); })),
+    h('div', { class: 'pair' }, field('First appointment', h('input', { type: 'time', name: 'first', required: true, value: r.first })), field('Last appointment', h('input', { type: 'time', name: 'last', required: true, value: r.last }))),
+    field('Towns, one on each line', h('textarea', { name: 'areas', rows: 4, required: true, value: r.areas.join('\n') })), h('button', { type: 'button', class: 'stop', onclick: function () { box.remove(); } }, 'Remove These Rides'));
+  return box;
+}
+function edit(f) {
+  facility = f; offices = (f.offices || []).slice();
+  var now = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+  var version = f.versions.filter(function (v) { return v.from <= now && (!v.until || v.until >= now); }).pop() || f.versions[0];
+  var rides = h('div', {}, version.rides.map(ride)), list = h('div', {}), found = h('div', {}), problem = h('p', { class: 'error' });
+  function drawOffices() { list.replaceChildren.apply(list, offices.map(function (o) { return h('div', { class: 'card' }, h('b', {}, o.name), h('pre', {}, o.address || ''), h('button', { type: 'button', class: 'stop', onclick: function () { offices = offices.filter(function (x) { return x !== o; }); drawOffices(); } }, 'Remove')); })); }
+  drawOffices();
+  var words = h('input', {}), zip = h('input', { inputmode: 'numeric', maxlength: 5 });
+  var search = h('button', { type: 'button', onclick: function () { search.textContent = 'Searching…'; run('findOffices', function (all) { search.textContent = 'Search'; found.replaceChildren.apply(found, all.length ? all.map(function (o) { return h('div', { class: 'card' }, h('b', {}, o.name), h('pre', {}, o.address), h('button', { type: 'button', onclick: function () { if (!offices.some(function (x) { return x.npi === o.npi; })) offices.push(o); drawOffices(); found.replaceChildren(); } }, 'Add')); }) : [h('p', {}, 'Nothing found.')]); }, words.value, zip.value); } }, 'Search');
+  var send = h('button', { class: 'main' }, 'Send');
+  var form = h('form', { onsubmit: function (e) {
+    e.preventDefault(); send.disabled = true; send.textContent = 'Checking…'; problem.textContent = '';
+    run('sendChange', function (r) {
+      if (r.sent) return show(h('h1', {}, 'Almost done'), h('p', {}, 'We sent an email to the work address on record for ' + f.name + '. Open it and tap Confirm.'), h('p', {}, 'If no email comes, the address on record may have changed. We will call your front desk.'));
+      send.disabled = false; send.textContent = 'Send'; problem.textContent = r.errors.join(' ');
+    }, f.id, { from: form.from.value, until: form.until.value, notice: form.notice.value, wait: form.wait.value, note: form.note.value, rules: form.rules.value, offices: offices.map(function (o) { return { npi: o.npi }; }),
+      rides: [].map.call(rides.querySelectorAll('.ride'), function (b) { return { days: [].map.call(b.querySelectorAll(':checked'), function (c) { return Number(c.value); }), first: b.querySelector('[name=first]').value, last: b.querySelector('[name=last]').value, areas: b.querySelector('[name=areas]').value.split('\n') }; }) });
+  } },
+    h('div', { class: 'card' }, field('First day', h('input', { type: 'date', name: 'from', required: true, min: now })), field('Last day, only for special hours', h('input', { type: 'date', name: 'until' })),
+      h('div', { class: 'pair' }, field('Hours of notice', h('input', { type: 'number', name: 'notice', required: true, value: f.notice })), field('Minutes to be ready before', h('input', { type: 'number', name: 'wait', required: true, value: f.wait })))),
+    h('h2', {}, 'Rides to medical appointments'), rides, h('button', { type: 'button', onclick: function () { rides.append(ride({ days: [], first: '09:00', last: '15:00', areas: [] })); } }, 'Add More Rides'),
+    h('h2', {}, 'For everyone who rides'), h('div', { class: 'card' }, field('Short note', h('input', { name: 'note', maxlength: 300, value: f.note || '' })), field('Ride rules', h('textarea', { name: 'rules', rows: 4, maxlength: 1500, value: f.rules || '' }))),
+    h('h2', {}, 'Medical offices the bus often goes to'), list, h('div', { class: 'card' }, field('Name', words), field('ZIP code', zip), search, found), problem, send);
+  show(h('h1', {}, f.name), form);
+}
+</script></body></html>

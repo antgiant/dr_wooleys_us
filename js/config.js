@@ -4,7 +4,7 @@
  */
 export const CONFIG = {
   /** Shown in Settings. The same number as in sw.js. */
-  version: 111,
+  version: 112,
   /** Where facilities publish their bus schedules. */
   facilitiesUrl: "data/facilities.json",
   microsoftClientId: "fe942ed5-25c3-4ca9-aad8-e5f78f4a632e",

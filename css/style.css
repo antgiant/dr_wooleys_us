@@ -152,3 +152,6 @@ legend { float: left; width: 100%; font-size: 1.15rem; font-weight: 700; padding
 
 .update:not(:target) { display: none; }
 .steps { padding-left: 2.4rem; font-size: 1.15rem; } .steps li { margin: .8rem 0; }
+
+.plain a, p a:not(.btn) { color: var(--go); }
+.plain p, .plain li { font-size: 1.1rem; } .plain li { margin: .5rem 0; }
